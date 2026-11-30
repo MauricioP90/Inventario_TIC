@@ -13,8 +13,12 @@
   "roles": {
     "realm": [
       {
+        "name": "super_admin",
+        "description": "Super Administrador con gobernanza total, Roles/Permisos, Catálogos y Swagger"
+      },
+      {
         "name": "admin",
-        "description": "Administrador general con acceso completo a todos los módulos, catálogos, bajas y auditoría"
+        "description": "Administrador operativo con gestión integral y aprobación de bajas"
       },
       {
         "name": "coordinador",
@@ -76,6 +80,7 @@
         }
       ],
       "realmRoles": [
+        "super_admin",
         "admin"
       ]
     }

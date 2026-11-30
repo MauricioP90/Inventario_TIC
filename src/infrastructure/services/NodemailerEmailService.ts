@@ -255,7 +255,7 @@ export class NodemailerEmailService implements IEmailService {
 
                             <!-- Botón de acceso al sistema -->
                             <div style="margin-top: 30px; text-align: center;">
-                                <a href="http://localhost:4200/movements" target="_blank" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 12px 28px; border-radius: 10px; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.3);">
+                                <a href="${escapeHtml((process.env.FRONTEND_URL || 'http://localhost:4200').replace(/\/+$/, ''))}/movements" target="_blank" style="display: inline-block; background-color: #4f46e5; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 12px 28px; border-radius: 10px; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.3);">
                                     Ir al Módulo de Traslados en el Sistema ➔
                                 </a>
                             </div>

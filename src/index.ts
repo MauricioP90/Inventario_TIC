@@ -114,6 +114,28 @@ app.use('/uploads', (req, res, next) => {
     next();
 }, express.static(path.join(process.cwd(), 'uploads')));
 
+// Healthcheck público en /health y /api/health (exento de rate limit general; verifica conectividad PostgreSQL)
+async function healthCheckHandler(_req: express.Request, res: express.Response) {
+    let dbConnected = false;
+    if (AppDataSource.isInitialized) {
+        try {
+            await AppDataSource.query('SELECT 1');
+            dbConnected = true;
+        } catch {
+            dbConnected = false;
+        }
+    }
+    const statusCode = dbConnected ? 200 : 503;
+    res.status(statusCode).json({
+        status: dbConnected ? "Operacional" : "Degradado",
+        database: dbConnected ? "connected" : "disconnected",
+        timestamp: new Date().toISOString()
+    });
+}
+
+app.get("/health", healthCheckHandler);
+app.get("/api/health", healthCheckHandler);
+
 // Rate Limiter general para la API
 app.use('/api', apiGeneralRateLimiter);
 
@@ -133,30 +155,41 @@ app.use("/api/software", softwareRouter);
 app.use("/api/telemetry", telemetryRouter);
 app.use("/api/role-permissions", rolePermissionRouter);
 
+// Manejador global de errores HTTP/Express (evita respuestas HTML o filtrado de stack traces)
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (res.headersSent) return;
 
-/**
- * @swagger
- * /health:
- *   get:
- *     summary: Health check del sistema
- *     tags: [Mantenimiento]
- *     responses:
- *       200:
- *         description: El sistema está operacional
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status:
- *                   type: string
- *                   example: "Operacional"
- *                 timestamp:
- *                   type: string
- *                   format: "date-time"
- */
-app.get("/health", (req, res) => {
-    res.json({ status: "Operacional", timestamp: new Date().toISOString() });
+    if (err?.type === 'entity.too.large' || err?.status === 413) {
+        return res.status(413).json({
+            statusCode: 413,
+            error: 'Payload Too Large',
+            message: 'El cuerpo de la petición o el archivo adjunto excede el límite permitido.'
+        });
+    }
+
+    if (err instanceof SyntaxError && 'body' in err) {
+        return res.status(400).json({
+            statusCode: 400,
+            error: 'Bad Request',
+            message: 'JSON malformado en el cuerpo de la petición.'
+        });
+    }
+
+    if (typeof err?.message === 'string' && err.message.startsWith('Bloqueado por política CORS')) {
+        return res.status(403).json({
+            statusCode: 403,
+            error: 'Forbidden',
+            message: err.message
+        });
+    }
+
+    const status = err?.status || err?.statusCode || 500;
+    const isProd = process.env.NODE_ENV === 'production';
+    console.error('❌ [ExpressError]', err?.message || err);
+    return res.status(status).json({
+        statusCode: status,
+        message: isProd && status >= 500 ? 'Error interno del servidor.' : (err?.message || 'Error inesperado.')
+    });
 });
 
 // Inicialización de Base de Datos y Servidor

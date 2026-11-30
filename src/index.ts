@@ -104,9 +104,6 @@ app.use(
 // Inicialización de Keycloak
 app.use(keycloak.middleware());
 
-// Registro de Swagger (protegido exclusivamente para rol admin)
-setupSwagger(app);
-
 // Servir archivos estáticos locales de forma segura (sin ejecución de scripts)
 app.use('/uploads', (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -138,6 +135,9 @@ app.get("/api/health", healthCheckHandler);
 
 // Rate Limiter general para la API
 app.use('/api', apiGeneralRateLimiter);
+
+// Registro de Swagger (protegido por RBAC swagger:access o sesión HttpOnly efímera de 1 clic)
+setupSwagger(app);
 
 // Registro de Rutas
 app.use("/api/sim-cards", simCardRouter);

@@ -18,6 +18,7 @@ import { CreateActivo } from './application/use-cases/activo/CreateActivo';
 import { InstallActivoSoftware } from './application/use-cases/software/InstallActivoSoftware';
 import { isAdminRequest, isSuperAdminRequest, hasPermissionRequest, sanitizeActivoForRole, sanitizeMovementForRole } from './infrastructure/http/middleware/RoleMiddleware';
 import { RolePermissionService } from './infrastructure/security/RolePermissionService';
+import { issueSwaggerTicket, consumeSwaggerTicket, signSwaggerSessionToken, verifySwaggerSessionToken } from './infrastructure/http/swagger';
 
 let passed = 0;
 let failed = 0;
@@ -1007,6 +1008,28 @@ async function runSecuritySuite() {
         openBeforeConforme.resolutionType === 'AUTO_NORMALIZADA',
         'RegisterDeviceHeartbeat auto-normaliza controversias pendientes cuando el equipo vuelve a reportar CONFORME'
     );
+
+    // ---------------------------------------------------------
+    // 12. Tickets Efímeros y Cookie HMAC para Swagger UI
+    // ---------------------------------------------------------
+    console.log('\n--- 12. Seguridad Swagger 1-Clic (Tickets Single-Use y HMAC) ---');
+    const swTicket = issueSwaggerTicket('testuser', ['super_admin']);
+    const firstConsume = consumeSwaggerTicket(swTicket);
+    assert(
+        firstConsume !== null && firstConsume.username === 'testuser' && firstConsume.roles.includes('super_admin'),
+        'Swagger Ticket válido permite un primer consumo autenticado'
+    );
+    const replayConsume = consumeSwaggerTicket(swTicket);
+    assert(replayConsume === null, 'Swagger Ticket bloquea estrictamente el reuso (Single-Use Replay)');
+    assert(consumeSwaggerTicket('ticket-invalido') === null, 'Rechaza tickets malformados o inexistentes');
+
+    const swCookieToken = signSwaggerSessionToken('testuser', ['super_admin'], 60_000);
+    const verifiedCookie = verifySwaggerSessionToken(swCookieToken);
+    assert(verifiedCookie !== null && verifiedCookie.username === 'testuser', 'Cookie HMAC de Swagger valida correctamente cuando es auténtica');
+    const tamperedCookie = `${swCookieToken.slice(0, -4)}AAAA`;
+    assert(verifySwaggerSessionToken(tamperedCookie) === null, 'Cookie HMAC adulterada es rechazada en tiempo constante');
+    const expiredCookie = signSwaggerSessionToken('testuser', ['super_admin'], -1000);
+    assert(verifySwaggerSessionToken(expiredCookie) === null, 'Cookie HMAC vencida es rechazada');
 
     console.log('\n================================================================');
     console.log(`RESUMEN DE PRUEBAS: ${passed} Exitosas | ${failed} Fallidas`);

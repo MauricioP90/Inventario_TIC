@@ -34,7 +34,7 @@ export const AppDataSource = new DataSource({
     database: process.env.DB_NAME || "inventario",
     ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : false,
     synchronize: false,
-    logging: process.env.NODE_ENV === "production" ? (process.env.DB_LOGGING === "true") : true,
+    logging: process.env.DB_LOGGING === "true" ? true : (process.env.NODE_ENV === "production" ? false : ["error"]),
     entities: [
         ActivoEntity, 
         SIMCardEntity, 

@@ -2,6 +2,7 @@ import * as dotenv from "dotenv";
 dotenv.config({ quiet: true });
 
 import "reflect-metadata";
+import * as path from "path";
 import { DataSource } from "typeorm";
 import { ActivoEntity } from "./infrastructure/persistence/typeorm/entities/ActivoEntity";
 import { SIMCardEntity } from "./infrastructure/persistence/typeorm/entities/SIMCardEntity";
@@ -55,9 +56,12 @@ export const AppDataSource = new DataSource({
         RolePermissionEntity
     ],
     migrations: [
-        process.env.NODE_ENV === "production"
-            ? "dist/infrastructure/persistence/typeorm/migrations/*.js"
-            : "src/infrastructure/persistence/typeorm/migrations/*.ts"
+        path.join(
+            __dirname,
+            __filename.endsWith(".js")
+                ? "infrastructure/persistence/typeorm/migrations/*.js"
+                : "infrastructure/persistence/typeorm/migrations/*.ts"
+        )
     ],
     subscribers: [],
 });

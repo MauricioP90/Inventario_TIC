@@ -1,5 +1,40 @@
 import { AppDataSource } from '../data-source';
 
+/**
+ * ============================================================================
+ * 🧹 Script Transaccional de Limpieza de Datos Sintéticos E2E (Solo Dev/QA)
+ * ============================================================================
+ *
+ * ⚠️ REGLA CRÍTICA DE SEGURIDAD OPERATIVA:
+ *   Este script ELIMINA registros de la base de datos conectada en `.env`.
+ *   NUNCA debe ejecutarse en modo escritura (`--confirm`) sin validación y
+ *   autorización explícita previa del usuario responsable del entorno.
+ *
+ * Protocolo obligatorio antes de confirmar cambios:
+ *   1. Verificar `.env` (`NODE_ENV !== 'production'` y `DB_NAME` local/QA).
+ *   2. Tomar respaldo previo (`pg_dump`) por seguridad operativa.
+ *   3. Ejecutar sin `--confirm` (`pnpm run db:clean-e2e -- --dry-run`) y mostrar
+ *      al usuario la tabla exacta de registros que serían eliminados.
+ *   4. ÚNICAMENTE tras aprobación del usuario, ejecutar:
+ *      `pnpm run db:clean-e2e -- --confirm`
+ *
+ * Qué elimina (patrones generados por `inventory-e2e`):
+ *   - Activos sintéticos: placas `99xx-*` o prefijos `E2E|TEST|QA|TMP|SEC|SMOKE-*`
+ *   - SIM Cards de prueba: `895799%`, `399%`, `30099%`, `31099%`, `E2E|TEST`
+ *     (siempre excluyendo SIMs ligadas a activos reales `1528-*`)
+ *   - Sedes `E2E-*`, responsables `E2E ...` / `*@flm.local` (excluyendo cualquier
+ *     registro referenciado por datos reales, ej. sede `99 - PUERTO RICO`)
+ *   - Movimientos, mantenimientos, logs de telemetría, historial documental,
+ *     historial/versiones/apps de software `E2E*`, y tipos/modelos huérfanos
+ *     exclusivos de pruebas (`E2E *`, `Escaner Optico XXXX`, `Zebra DS*`, `*E2E*`).
+ *
+ * Qué conserva intacto:
+ *   - Activos reales (`1528-*`) y sus movimientos/mantenimientos/logs asociados
+ *   - Sedes reales (96 sedes corporativas), responsables reales y SIMs reales
+ *   - Tipos de activo y modelos en uso, `areas`, `cargos`, `role_permissions`
+ *     y `telemetry_settings`.
+ */
+
 interface CleanupSummary {
     activoDocumentHistory: number;
     activoSoftwareHistory: number;
@@ -37,7 +72,10 @@ async function main() {
         process.exit(1);
     }
 
-    const dryRun = process.argv.includes('--dry-run');
+    const hasConfirmFlag = process.argv.includes('--confirm');
+    const explicitDryRun = process.argv.includes('--dry-run');
+    // Por seguridad, si no se pasa `--confirm` expresamente, opera en modo simulación (ROLLBACK).
+    const dryRun = explicitDryRun || !hasConfirmFlag;
     await AppDataSource.initialize();
 
     const queryRunner = AppDataSource.createQueryRunner();
@@ -114,7 +152,12 @@ async function main() {
 
         if (dryRun) {
             await queryRunner.rollbackTransaction();
-            console.log('🧪 [DRY-RUN] Simulación completada (sin cambios persistidos). Registros que se eliminarían:');
+            console.log('🧪 [DRY-RUN / MODO SEGURO] Simulación completada (sin cambios persistidos en BD).');
+            if (!hasConfirmFlag && !explicitDryRun) {
+                console.log('⚠️  [SEGURIDAD] Este script NUNCA debe usarse sin validación previa del usuario.');
+                console.log('    Para aplicar el borrado tras respaldo pg_dump y aprobación explícita, ejecute: pnpm run db:clean-e2e -- --confirm');
+            }
+            console.log('📋 Registros que se eliminarían:');
         } else {
             await queryRunner.commitTransaction();
             console.log('🧹 [CLEANUP] Limpieza de datos E2E confirmada en PostgreSQL. Registros eliminados:');

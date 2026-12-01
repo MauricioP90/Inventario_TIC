@@ -14,7 +14,8 @@
     "start": "node dist/index.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "test:acid": "ts-node src/test_acid.ts",
-    "test:security": "ts-node src/test_security_suite.ts"
+    "test:security": "ts-node src/test_security_suite.ts",
+    "db:clean-e2e": "ts-node src/scripts/cleanup-e2e-data.ts"
   },
   "keywords": [
     "hexagonal",

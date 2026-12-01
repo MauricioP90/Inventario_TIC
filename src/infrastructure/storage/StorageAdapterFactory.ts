@@ -8,7 +8,9 @@ export class StorageAdapterFactory {
     public static getAdapter(): IFileStorageService {
         if (!this.instance) {
             const provider = (process.env.STORAGE_PROVIDER || 'local').toLowerCase();
-            console.log(`📦 Almacenamiento inicializado con proveedor: [${provider.toUpperCase()}]`);
+            if (process.env.NODE_ENV !== 'production') {
+                console.log(`📦 Almacenamiento inicializado con proveedor: [${provider.toUpperCase()}]`);
+            }
 
             if (provider === 's3' || provider === 'minio' || provider === 'seaweedfs') {
                 this.instance = new S3StorageAdapter();

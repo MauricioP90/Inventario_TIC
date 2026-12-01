@@ -19,6 +19,7 @@ import { InstallActivoSoftware } from './application/use-cases/software/InstallA
 import { isAdminRequest, isSuperAdminRequest, hasPermissionRequest, sanitizeActivoForRole, sanitizeMovementForRole } from './infrastructure/http/middleware/RoleMiddleware';
 import { RolePermissionService } from './infrastructure/security/RolePermissionService';
 import { issueSwaggerTicket, consumeSwaggerTicket, signSwaggerSessionToken, verifySwaggerSessionToken } from './infrastructure/http/swagger';
+import { maskPhone, maskTokenInUrl } from './infrastructure/logging/LogSanitizer';
 
 let passed = 0;
 let failed = 0;
@@ -1030,6 +1031,17 @@ async function runSecuritySuite() {
     assert(verifySwaggerSessionToken(tamperedCookie) === null, 'Cookie HMAC adulterada es rechazada en tiempo constante');
     const expiredCookie = signSwaggerSessionToken('testuser', ['super_admin'], -1000);
     assert(verifySwaggerSessionToken(expiredCookie) === null, 'Cookie HMAC vencida es rechazada');
+
+    // ---------------------------------------------------------
+    // 13. Sanitización de Logs (Enlace Mágico y Teléfonos)
+    // ---------------------------------------------------------
+    console.log('\n--- 13. Sanitización de Logs y Redacción de Tokens ---');
+    const maskedLink = maskTokenInUrl('https://inventario.flotalamacarena.com/public/receive/abcd1234secret5678efgh');
+    assert(
+        maskedLink === 'https://inventario.flotalamacarena.com/public/receive/abcd***efgh' && !maskedLink.includes('secret5678'),
+        'maskTokenInUrl oculta el token vivo del Magic Link antes de escribir logs'
+    );
+    assert(maskPhone('573105559876') === '***9876' && maskPhone('1234') === '***', 'maskPhone enmascara números telefónicos dejando solo sufijo');
 
     console.log('\n================================================================');
     console.log(`RESUMEN DE PRUEBAS: ${passed} Exitosas | ${failed} Fallidas`);

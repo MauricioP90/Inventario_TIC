@@ -229,5 +229,7 @@ export const setupSwagger = (app: Application) => {
     app.use('/api-docs', requireSwaggerAccess, ensureSwaggerTrailingSlash, swaggerUi.serve, swaggerUi.setup(swaggerSpec, uiOptions));
     app.get('/api-docs.json', requireSwaggerAccess, serveSpecJson);
 
-    console.log('📖 Swagger UI available (RBAC swagger:access + 1-click session) at /api/docs and /api-docs');
+    if (!isProd) {
+        console.log('📖 Swagger UI available (RBAC swagger:access + 1-click session) at /api/docs and /api-docs');
+    }
 };

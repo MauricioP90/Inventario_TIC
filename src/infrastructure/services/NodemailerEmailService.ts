@@ -1,8 +1,7 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import { Movement } from '../../domain/entities/Movement';
 import { IEmailService } from '../../domain/services/IEmailService';
-import * as fs from 'fs';
-import * as path from 'path';
+import { saveEmailPreviewInDev } from '../logging/LogSanitizer';
 
 function escapeHtml(value: any): string {
     if (value === null || value === undefined) return '';
@@ -68,8 +67,8 @@ export class NodemailerEmailService implements IEmailService {
         const html = this.buildHtmlTemplate(movement, details);
         const text = this.buildPlainText(movement, details);
 
-        // Guardar una copia local en HTML para previsualización inmediata en desarrollo
-        this.saveDebugPreview(html);
+        // Guardar una copia local en HTML únicamente fuera de producción
+        saveEmailPreviewInDev(html);
 
         try {
             const info = await this.transporter.sendMail({
@@ -79,10 +78,10 @@ export class NodemailerEmailService implements IEmailService {
                 text,
                 html
             });
-            console.log(`✅ [NodemailerEmailService] Correo enviado exitosamente a [${recipients.join(', ')}]. Message ID: ${info.messageId}`);
+            console.log(`✅ [NodemailerEmailService] Correo enviado (${recipients.length} dest.). Message ID: ${info.messageId}`);
             return info.messageId || null;
-        } catch (error) {
-            console.error('❌ [NodemailerEmailService] Error al enviar correo:', error);
+        } catch (error: any) {
+            console.error('❌ [NodemailerEmailService] Error al enviar correo:', error?.message || error);
             return null;
         }
     }
@@ -320,15 +319,6 @@ OBSERVACIONES:
 ${movement.notes || 'Sin observaciones.'}
 ===================================================================
         `.trim();
-    }
-
-    private saveDebugPreview(html: string) {
-        try {
-            const previewPath = path.join(process.cwd(), 'email_preview_latest.html');
-            fs.writeFileSync(previewPath, html, 'utf-8');
-        } catch (e) {
-            // Silencioso si no puede escribir preview local
-        }
     }
 
     async sendUnauthorizedLocationAlert(details: {

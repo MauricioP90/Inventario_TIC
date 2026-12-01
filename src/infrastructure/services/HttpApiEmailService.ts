@@ -3,6 +3,7 @@ import { Movement } from '../../domain/entities/Movement';
 import { IEmailService } from '../../domain/services/IEmailService';
 import * as path from 'path';
 import * as fs from 'fs';
+import { saveEmailPreviewInDev } from '../logging/LogSanitizer';
 import {
     buildMovementNotificationHtml,
     buildMovementReceiptHtml,
@@ -164,8 +165,10 @@ export class HttpApiEmailService implements IEmailService {
             attachments
         };
 
-        this.saveDebugPreview(bodyHtml);
-        console.log(`📡 [HttpApiEmailService] Enviando ${label} vía API a ${this.apiUrl} (UUID: ${generatedUuid})...`);
+        saveEmailPreviewInDev(bodyHtml);
+        if (process.env.NODE_ENV !== 'production') {
+            console.log(`📡 [HttpApiEmailService] Enviando ${label} vía API (UUID: ${generatedUuid})...`);
+        }
 
         try {
             const controller = new AbortController();
@@ -180,7 +183,7 @@ export class HttpApiEmailService implements IEmailService {
 
             if (!response.ok) {
                 const errorText = await response.text().catch(() => '');
-                console.error(`❌ [HttpApiEmailService] Error HTTP ${response.status} en ${label}: ${errorText}`);
+                console.error(`❌ [HttpApiEmailService] Error HTTP ${response.status} en ${label} (UUID: ${generatedUuid})`);
                 if (throwOnHttpError) {
                     throw new Error(`Error en API de correo (${response.status}): ${errorText || response.statusText}`);
                 }
@@ -188,10 +191,10 @@ export class HttpApiEmailService implements IEmailService {
             }
 
             const responseData = await response.json().catch(() => null) as any;
-            console.log(`✅ [HttpApiEmailService] ${label} despachada exitosamente. UUID: ${generatedUuid}`);
+            console.log(`✅ [HttpApiEmailService] ${label} despachada (UUID: ${generatedUuid})`);
             return (responseData && responseData.uuid) ? responseData.uuid : generatedUuid;
         } catch (error: any) {
-            console.error(`❌ [HttpApiEmailService] Error al conectar para ${label} (${this.apiUrl}):`, error?.message || error);
+            console.error(`❌ [HttpApiEmailService] Error al conectar para ${label} (UUID: ${generatedUuid}):`, error?.message || error);
             return null;
         }
     }
@@ -265,13 +268,5 @@ export class HttpApiEmailService implements IEmailService {
         if (mimeType.includes('png')) return '.png';
         if (mimeType.includes('jpeg') || mimeType.includes('jpg')) return '.jpg';
         return '.bin';
-    }
-
-    private saveDebugPreview(html: string) {
-        try {
-            fs.writeFileSync(path.join(process.cwd(), 'email_preview_latest.html'), html, 'utf-8');
-        } catch {
-            // Silencioso
-        }
     }
 }

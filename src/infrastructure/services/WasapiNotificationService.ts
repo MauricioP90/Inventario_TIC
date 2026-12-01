@@ -1,4 +1,5 @@
 import { IWhatsAppNotificationService } from '../../domain/services/IWhatsAppNotificationService';
+import { maskPhone, maskTokenInUrl } from '../logging/LogSanitizer';
 
 export class WasapiNotificationService implements IWhatsAppNotificationService {
     private readonly apiKey: string;
@@ -68,10 +69,12 @@ export class WasapiNotificationService implements IWhatsAppNotificationService {
     }): Promise<{ success: boolean; messageId?: string; error?: string }> {
         const normalizedPhone = this.normalizePhone(params.toPhone);
 
+        const maskedTarget = `+${maskPhone(normalizedPhone)}`;
+
         if (!this.apiKey || this.apiKey === 'PENDIENTE' || this.apiKey === 'tu_api_key_aqui' || this.apiKey === 'tu_token_aqui') {
             console.log(`[Wasapi] ℹ️ MODO SIMULACIÓN (WASAPI_API_KEY no configurada aún):`);
-            console.log(`[Wasapi] -> Destinatario: +${normalizedPhone} (${params.receiverName})`);
-            console.log(`[Wasapi] -> Enlace: ${params.magicLinkUrl}`);
+            console.log(`[Wasapi] -> Destinatario: ${maskedTarget}`);
+            console.log(`[Wasapi] -> Enlace: ${maskTokenInUrl(params.magicLinkUrl)}`);
             return {
                 success: true,
                 messageId: `simulated-${Date.now()}`
@@ -118,7 +121,7 @@ export class WasapiNotificationService implements IWhatsAppNotificationService {
 
             if (!response.ok) {
                 const errorBody = await response.text();
-                console.error(`[Wasapi] Error HTTP ${response.status} al enviar plantilla a ${normalizedPhone}:`, errorBody);
+                console.error(`[Wasapi] Error HTTP ${response.status} al enviar plantilla a ${maskedTarget}`);
                 return {
                     success: false,
                     error: `HTTP ${response.status}: ${errorBody}`
@@ -130,21 +133,21 @@ export class WasapiNotificationService implements IWhatsAppNotificationService {
             const messageId = logEntry?.id?.toString() || logEntry?.wam_id || (data as any)?.id;
 
             if (data?.success && data?.sent > 0) {
-                console.log(`[Wasapi] ✅ Plantilla oficial enviada con éxito a +${normalizedPhone} (ID: ${messageId || 'OK'})`);
+                console.log(`[Wasapi] ✅ Plantilla oficial enviada a ${maskedTarget} (ID: ${messageId || 'OK'})`);
                 return {
                     success: true,
                     messageId
                 };
             } else {
                 const errorMsg = logEntry?.error || data?.error || 'No se pudo enviar la plantilla';
-                console.warn(`[Wasapi] ⚠️ Envío no completado a +${normalizedPhone}:`, errorMsg);
+                console.warn(`[Wasapi] ⚠️ Envío no completado a ${maskedTarget}:`, errorMsg);
                 return {
                     success: false,
                     error: errorMsg
                 };
             }
         } catch (error: any) {
-            console.error(`[Wasapi] Excepción al enviar mensaje a ${normalizedPhone}:`, error.message);
+            console.error(`[Wasapi] Excepción al enviar mensaje a ${maskedTarget}:`, error.message);
             return {
                 success: false,
                 error: error.message
@@ -166,6 +169,7 @@ export class WasapiNotificationService implements IWhatsAppNotificationService {
         reportedIp?: string | null;
     }): Promise<{ success: boolean; messageId?: string; error?: string }> {
         const normalizedPhone = this.normalizePhone(params.toPhone);
+        const maskedTarget = `+${maskPhone(normalizedPhone)}`;
         const templateId = (process.env.WASAPI_TELEMETRY_TEMPLATE_ID || '').trim();
 
         let equipoFormatted = `Placa ${params.placa} (${params.equipoDesc})`;
@@ -189,10 +193,8 @@ export class WasapiNotificationService implements IWhatsAppNotificationService {
         // Si no está configurada la plantilla o la clave API, simular en consola de forma limpia
         if (!this.apiKey || this.apiKey === 'PENDIENTE' || !templateId) {
             console.log(`[Wasapi] ℹ️ SIMULACIÓN ALERTA GPS (WASAPI_TELEMETRY_TEMPLATE_ID no configurada):`);
-            console.log(`[Wasapi] -> Destinatario: +${normalizedPhone} (${params.recipientName})`);
-            console.log(`[Wasapi] -> Equipo ({{2}}): ${equipoFormatted}`);
-            console.log(`[Wasapi] -> Sede ({{3}}): ${params.expectedLocationName}`);
-            console.log(`[Wasapi] -> Ubicación ({{4}}): ${ubicacionDetectadaFormatted}`);
+            console.log(`[Wasapi] -> Destinatario: ${maskedTarget}`);
+            console.log(`[Wasapi] -> Equipo ({{2}}): Placa ${params.placa}`);
             return {
                 success: true,
                 messageId: `simulated-geo-${Date.now()}`
@@ -239,7 +241,7 @@ export class WasapiNotificationService implements IWhatsAppNotificationService {
 
             if (!response.ok) {
                 const errorBody = await response.text();
-                console.error(`[Wasapi] Error HTTP ${response.status} al enviar alerta GPS a ${normalizedPhone}:`, errorBody);
+                console.error(`[Wasapi] Error HTTP ${response.status} al enviar alerta GPS a ${maskedTarget}`);
                 return { success: false, error: `HTTP ${response.status}: ${errorBody}` };
             }
 
@@ -248,15 +250,15 @@ export class WasapiNotificationService implements IWhatsAppNotificationService {
             const messageId = logEntry?.id?.toString() || logEntry?.wam_id || (data as any)?.id;
 
             if (data?.success && data?.sent > 0) {
-                console.log(`[Wasapi] ✅ Alerta GPS enviada con éxito a +${normalizedPhone} (ID: ${messageId || 'OK'})`);
+                console.log(`[Wasapi] ✅ Alerta GPS enviada a ${maskedTarget} (ID: ${messageId || 'OK'})`);
                 return { success: true, messageId };
             } else {
                 const errorMsg = logEntry?.error || data?.error || 'No se pudo enviar la plantilla';
-                console.warn(`[Wasapi] ⚠️ Envío GPS no completado a +${normalizedPhone}:`, errorMsg);
+                console.warn(`[Wasapi] ⚠️ Envío GPS no completado a ${maskedTarget}:`, errorMsg);
                 return { success: false, error: errorMsg };
             }
         } catch (error: any) {
-            console.error(`[Wasapi] Excepción al enviar alerta GPS a ${normalizedPhone}:`, error.message);
+            console.error(`[Wasapi] Excepción al enviar alerta GPS a ${maskedTarget}:`, error.message);
             return { success: false, error: error.message };
         }
     }

@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import type { Activo } from './Activo';
+import type { Location } from './Location';
+import type { Responsible } from './Responsible';
+import type { SIMCard } from './SIMCard';
 
 export enum MovementStatus {
     PENDING = 'PENDING',
@@ -53,12 +57,12 @@ export interface MovementProps {
     receivedAt?: Date;
     magicLinkToken?: string;
     physicalReceiverName?: string;
-    originLocation?: any;
-    destinationLocation?: any;
-    responsible?: any;
-    receiver?: any;
-    activos?: any[];
-    simCards?: any[];
+    originLocation?: Location;
+    destinationLocation?: Location;
+    responsible?: Responsible;
+    receiver?: Responsible;
+    activos?: Activo[];
+    simCards?: SIMCard[];
 }
 
 export class Movement {
@@ -142,7 +146,7 @@ export class Movement {
     get status(): MovementStatus { return this.props.status; }
     get activoIds(): string[] { return this.props.activoIds; }
     get simCardIds(): string[] { return this.props.simCardIds || []; }
-    get simCards(): any[] { return this.props.simCards || []; }
+    get simCards(): SIMCard[] { return this.props.simCards || []; }
     get notes(): string | undefined { return this.props.notes; }
     get evidenceUrl(): string | undefined { return this.props.evidenceUrl; }
     get documentUrl(): string | undefined { return this.props.documentUrl; }

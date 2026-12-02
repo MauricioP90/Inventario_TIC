@@ -711,8 +711,8 @@ async function runSecuritySuite() {
         activoIds: [],
         simCardIds: ['sim-1', 'sim-2'],
         simCards: [
-            { numero: '3152825959', operador: 'MOVISTAR', iccid: '8957044000223344555' },
-            { numero: '3101112233', operador: 'CLARO', iccid: '8957101000000000011' }
+            new SIMCard({ id: 'sim-1', numero: '3152825959', operador: 'MOVISTAR', iccid: '8957044000223344555', estado: EstadoSIM.BODEGA }),
+            new SIMCard({ id: 'sim-2', numero: '3101112233', operador: 'CLARO', iccid: '8957101000000000011', estado: EstadoSIM.BODEGA })
         ],
         magicLinkToken: 'tok-wa-1',
         createdAt: new Date()

@@ -154,33 +154,37 @@ export class RegisterDeviceHeartbeat {
             observaciones = `🚨 ALERTA DE SEGURIDAD (ANTI-SABOTAJE): ${motivoLabel} [${tamperingType}] reportado por el dispositivo. IP: ${input.ipAddress || 'Desconocida'}.`;
         }
 
-        // 4. Control Anti-Spam (Cooldown configurable desde el centro de telemetría)
+        // 4. Consulta única del último log para Anti-Spam (Cooldown) y Compactación CONFORME (ADR-009)
         let shouldSendAlert = status === 'CONTROVERSIA_UBICACION' && (settings.alertsEnabled || Boolean(input.forceAlert) || isTampered);
-        if (shouldSendAlert && settings.cooldownHours > 0 && !input.forceAlert) {
-            const previousLog = await this.telemetryRepository.findLatestByActivoId(activo.id!);
-            if (
-                previousLog &&
-                previousLog.status === 'CONTROVERSIA_UBICACION' &&
-                previousLog.alertSent
-            ) {
-                const hoursSinceLast =
-                    (Date.now() - new Date(previousLog.reportedAt).getTime()) / (1000 * 60 * 60);
-                if (hoursSinceLast < settings.cooldownHours) {
-                    if (isTampered) {
-                        if (tamperingType && previousLog.observaciones?.includes(tamperingType)) {
+        const shouldCheckCooldown = shouldSendAlert && settings.cooldownHours > 0 && !input.forceAlert;
+        const shouldEvaluateCompaction =
+            status === 'CONFORME' &&
+            !isTampered &&
+            Boolean(this.telemetryRepository.refreshConformingSnapshot);
+
+        const previousLog =
+            shouldCheckCooldown || shouldEvaluateCompaction
+                ? await this.telemetryRepository.findLatestByActivoId(activo.id!)
+                : null;
+
+        if (shouldCheckCooldown && previousLog && previousLog.status === 'CONTROVERSIA_UBICACION' && previousLog.alertSent) {
+            const hoursSinceLast =
+                (Date.now() - new Date(previousLog.reportedAt).getTime()) / (1000 * 60 * 60);
+            if (hoursSinceLast < settings.cooldownHours) {
+                if (isTampered) {
+                    if (tamperingType && previousLog.observaciones?.includes(tamperingType)) {
+                        shouldSendAlert = false;
+                        observaciones += ` (Alerta anti-sabotaje omitida por ventana anti-spam de ${settings.cooldownHours}h).`;
+                    }
+                } else {
+                    try {
+                        const prevCoords = Coordinates.fromString(previousLog.reportedCoords);
+                        if (reportedCoords.distanceInKmTo(prevCoords) <= 1.0) {
                             shouldSendAlert = false;
-                            observaciones += ` (Alerta anti-sabotaje omitida por ventana anti-spam de ${settings.cooldownHours}h).`;
+                            observaciones += ` (Alerta omitida por ventana anti-spam de ${settings.cooldownHours}h).`;
                         }
-                    } else {
-                        try {
-                            const prevCoords = Coordinates.fromString(previousLog.reportedCoords);
-                            if (reportedCoords.distanceInKmTo(prevCoords) <= 1.0) {
-                                shouldSendAlert = false;
-                                observaciones += ` (Alerta omitida por ventana anti-spam de ${settings.cooldownHours}h).`;
-                            }
-                        } catch {
-                            // Continuar con envío normal
-                        }
+                    } catch {
+                        // Continuar con envío normal
                     }
                 }
             }
@@ -210,7 +214,7 @@ export class RegisterDeviceHeartbeat {
                 ? input.redTipo.trim().toUpperCase().slice(0, 30)
                 : null;
 
-        const log = new ActivoTelemetryLog({
+        const baseLogProps = {
             activoId: activo.id!,
             placa: activo.placa,
             reportedCoords: reportedCoords.toString(),
@@ -228,9 +232,27 @@ export class RegisterDeviceHeartbeat {
             status,
             alertSent: shouldSendAlert,
             observaciones
-        });
+        };
 
-        const savedLog = await this.telemetryRepository.save(log);
+        const canCompactConforming = Boolean(
+            previousLog &&
+            this.telemetryRepository.refreshConformingSnapshot &&
+            status === 'CONFORME' &&
+            !isTampered &&
+            previousLog.status === 'CONFORME' &&
+            (previousLog.expectedLocationId ?? null) === (expectedLocationId ?? null) &&
+            (previousLog.detectedLocationId ?? null) === (closestLocationId ?? null)
+        );
+
+        const savedLog = canCompactConforming
+            ? await this.telemetryRepository.refreshConformingSnapshot!(
+                new ActivoTelemetryLog({
+                    ...baseLogProps,
+                    id: previousLog!.id,
+                    reportedAt: new Date()
+                })
+            )
+            : await this.telemetryRepository.save(new ActivoTelemetryLog(baseLogProps));
 
         // 4.1 Auto-normalización: si el equipo vuelve a reportar CONFORME dentro de su geocerca oficial,
         // cerrar automáticamente las controversias pendientes previas de ese activo para mantener limpia la bandeja.

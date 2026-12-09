@@ -14,6 +14,34 @@ export class TypeORMActivoTelemetryRepository implements IActivoTelemetryReposit
         return ActivoTelemetryLogMapper.toDomain(saved);
     }
 
+    /**
+     * Compacta un latido CONFORME consecutivo actualizando el snapshot existente
+     * (usa update explícito para refrescar `reported_at` aunque sea @CreateDateColumn).
+     */
+    async refreshConformingSnapshot(log: ActivoTelemetryLog): Promise<ActivoTelemetryLog> {
+        await this.ormRepo.update(
+            { id: log.id },
+            {
+                reportedCoords: log.reportedCoords,
+                reportedIp: log.reportedIp,
+                expectedLocationId: log.expectedLocationId,
+                expectedLocationName: log.expectedLocationName,
+                detectedLocationId: log.detectedLocationId,
+                detectedLocationName: log.detectedLocationName,
+                distanceKm: log.distanceKm,
+                precisionMetros: log.precisionMetros,
+                gpsProveedor: log.gpsProveedor,
+                bateriaNivel: log.bateriaNivel,
+                bateriaCargando: log.bateriaCargando,
+                redTipo: log.redTipo,
+                observaciones: log.observaciones,
+                reportedAt: log.reportedAt || new Date()
+            }
+        );
+        const updated = await this.findById(log.id);
+        return updated || log;
+    }
+
     async findById(id: string): Promise<ActivoTelemetryLog | null> {
         const entity = await this.ormRepo.findOne({ where: { id } });
         return entity ? ActivoTelemetryLogMapper.toDomain(entity) : null;

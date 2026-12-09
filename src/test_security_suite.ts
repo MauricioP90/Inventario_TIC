@@ -1069,6 +1069,91 @@ async function runSecuritySuite() {
     );
     assert(maskPhone('573105559876') === '***9876' && maskPhone('1234') === '***', 'maskPhone enmascara números telefónicos dejando solo sufijo');
 
+    // ---------------------------------------------------------
+    // 14. Compactación de Latidos CONFORME (ADR-009)
+    // ---------------------------------------------------------
+    console.log('\n--- 14. Compactación de Latidos CONFORME (ADR-009) ---');
+    const compactStore: ActivoTelemetryLog[] = [];
+    let currentExpectedLoc = { id: 'loc-bogota', nombre: 'Terminal Sur Bogotá', ciudad: 'Bogotá', coordenadas: '4.5964, -74.1628' };
+    const compactActivoRepo: any = {
+        findByPlaca: async () => ({
+            id: 'act-compact-1',
+            placa: '1528-003000',
+            serial: 'SN-C1',
+            marca: 'Ciontek',
+            modelo: 'CS30',
+            estado: EstadoActivo.OPERACION,
+            tipoActivo: { nombre: 'POS', admiteTelemetria: true, admiteSoftware: true },
+            location: currentExpectedLoc
+        })
+    };
+    const compactLocRepo: any = {
+        findAll: async () => [
+            { id: 'loc-bogota', nombre: 'Terminal Sur Bogotá', ciudad: 'Bogotá', coordenadas: '4.5964, -74.1628' },
+            { id: 'loc-acacias', nombre: 'Acacías', ciudad: 'Acacías', coordenadas: '3.9866, -73.7645' }
+        ]
+    };
+    const compactMovRepo: any = { findAll: async () => [] };
+    const compactTelemetryRepo: any = {
+        getSettings: async () => ({ toleranceKm: 1.5, cooldownHours: 12, alertsEnabled: true }),
+        findLatestByActivoId: async (activoId: string) => {
+            const list = compactStore.filter(l => l.activoId === activoId);
+            return list.length > 0 ? list[list.length - 1] : null;
+        },
+        save: async (l: ActivoTelemetryLog) => {
+            compactStore.push(l);
+            return l;
+        },
+        refreshConformingSnapshot: async (l: ActivoTelemetryLog) => {
+            const idx = compactStore.findIndex(item => item.id === l.id);
+            if (idx >= 0) compactStore[idx] = l;
+            return l;
+        },
+        resolveOpenControversiesByActivoId: async (activoId: string, resolution: any) => {
+            let count = 0;
+            for (const item of compactStore) {
+                if (item.activoId === activoId && item.status === 'CONTROVERSIA_UBICACION' && item.resolutionStatus === 'PENDIENTE') {
+                    item.resolveControversy(resolution);
+                    count++;
+                }
+            }
+            return count;
+        }
+    };
+    const compactUC = new RegisterDeviceHeartbeat(compactActivoRepo, compactLocRepo, compactMovRepo, compactTelemetryRepo);
+
+    const beat1 = await compactUC.execute({ placa: '1528-003000', latitud: 4.5964, longitud: -74.1628, bateriaNivel: 50, redTipo: 'WIFI' });
+    const beat2 = await compactUC.execute({ placa: '1528-003000', latitud: 4.5965, longitud: -74.1629, bateriaNivel: 88, redTipo: 'CELULAR' });
+    assert(
+        compactStore.length === 1 &&
+        beat2.id === beat1.id &&
+        compactStore[0].bateriaNivel === 88 &&
+        compactStore[0].redTipo === 'CELULAR',
+        'Dos latidos CONFORME consecutivos en misma sede compactan (UPDATE) sin duplicar filas'
+    );
+
+    const beatControversy = await compactUC.execute({ placa: '1528-003000', latitud: 3.9866, longitud: -73.7645, bateriaNivel: 70 });
+    assert(
+        compactStore.length === 2 && beatControversy.id !== beat1.id && beatControversy.status === 'CONTROVERSIA_UBICACION',
+        'Transición CONFORME -> CONTROVERSIA_UBICACION inserta nueva fila histórica'
+    );
+
+    const beatRecovered = await compactUC.execute({ placa: '1528-003000', latitud: 4.5964, longitud: -74.1628, bateriaNivel: 92 });
+    assert(
+        compactStore.length === 3 &&
+        beatRecovered.id !== beatControversy.id &&
+        beatControversy.resolutionStatus === 'RESUELTA' &&
+        beatControversy.resolutionType === 'AUTO_NORMALIZADA',
+        'Transición CONTROVERSIA_UBICACION -> CONFORME inserta fila nueva y dispara AUTO_NORMALIZADA'
+    );
+
+    currentExpectedLoc = { id: 'loc-acacias', nombre: 'Acacías', ciudad: 'Acacías', coordenadas: '3.9866, -73.7645' };
+    const beatNewSede = await compactUC.execute({ placa: '1528-003000', latitud: 3.9866, longitud: -73.7645, bateriaNivel: 95 });
+    assert(
+        compactStore.length === 4 && beatNewSede.id !== beatRecovered.id && beatNewSede.status === 'CONFORME',
+        'Cambio de sede esperada (expectedLocationId) inserta fila nueva aunque ambos latidos sean CONFORME'
+    );
+
     console.log('\n================================================================');
     console.log(`RESUMEN DE PRUEBAS: ${passed} Exitosas | ${failed} Fallidas`);
     console.log('================================================================\n');

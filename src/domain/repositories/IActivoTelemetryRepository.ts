@@ -14,6 +14,7 @@ export interface TelemetrySettings {
 
 export interface IActivoTelemetryRepository {
     save(log: ActivoTelemetryLog): Promise<ActivoTelemetryLog>;
+    refreshConformingSnapshot?(log: ActivoTelemetryLog): Promise<ActivoTelemetryLog>;
     findById?(id: string): Promise<ActivoTelemetryLog | null>;
     findLatestByActivoId(activoId: string): Promise<ActivoTelemetryLog | null>;
     findHistoryByActivoId(activoId: string, limit?: number): Promise<ActivoTelemetryLog[]>;

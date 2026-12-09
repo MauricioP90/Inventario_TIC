@@ -2,6 +2,23 @@ import { Request, Response, NextFunction } from 'express';
 import * as crypto from 'crypto';
 import { keycloak } from './KeycloakConfig';
 import { PermissionKey, RolePermissionService } from '../../security/RolePermissionService';
+import { ITelemetryDeviceRepository } from '../../../domain/repositories/ITelemetryDeviceRepository';
+import { parseDeviceToken, verifyTelemetryCredentialHash } from '../../../domain/services/TelemetryTokenCrypto';
+
+export interface AuthenticatedDeviceContext {
+    tokenId: string;
+    activoId: string;
+    placa: string;
+    tokenPrefix: string;
+}
+
+declare global {
+    namespace Express {
+        interface Request {
+            authenticatedDevice?: AuthenticatedDeviceContext;
+        }
+    }
+}
 
 /**
  * Extrae la lista de roles asignados al usuario desde el token JWT de Keycloak.
@@ -193,26 +210,101 @@ export function requireAuthenticated() {
 /**
  * Middleware híbrido para Telemetría M2M (X-Device-Api-Key en tiempo constante) o sesión JWT Keycloak.
  */
-export function deviceOrKeycloakAuth(req: Request, res: Response, next: NextFunction) {
-    const deviceKeyHeader = req.headers['x-device-api-key'];
-    const configuredKey = process.env.DEVICE_TELEMETRY_API_KEY || process.env.TELEMETRY_API_KEY;
-
-    if (typeof deviceKeyHeader === 'string' && deviceKeyHeader.length > 0 && configuredKey && configuredKey.length > 0) {
-        const incomingBuf = Buffer.from(deviceKeyHeader, 'utf8');
-        const expectedBuf = Buffer.from(configuredKey, 'utf8');
-        if (incomingBuf.length === expectedBuf.length && crypto.timingSafeEqual(incomingBuf, expectedBuf)) {
-            return next();
-        }
-        return res.status(401).json({
-            message: 'Acceso denegado: X-Device-Api-Key inválida para telemetría M2M.'
-        });
-    }
-
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-        return keycloak.protect()(req, res, next);
-    }
-
-    return res.status(401).json({
-        message: 'No autorizado: se requiere cabecera X-Device-Api-Key válida o token Bearer de Keycloak.'
-    });
+async function getDefaultTelemetryDeviceRepo(): Promise<ITelemetryDeviceRepository> {
+    const [{ AppDataSource }, { TypeORMTelemetryDeviceRepository }] = await Promise.all([
+        import('../../../data-source'),
+        import('../../persistence/typeorm/repositories/TypeORMTelemetryDeviceRepository')
+    ]);
+    return new TypeORMTelemetryDeviceRepository(AppDataSource);
 }
+
+/**
+ * Crea middleware de autenticación híbrida para endpoints M2M de telemetría (ADR-010):
+ * 1. Tokens individuales dtv1.<uuid>.<secret> almacenados con SHA-256 en BD y verificación timing-safe.
+ * 2. Fallback transitorio con clave compartida DEVICE_TELEMETRY_API_KEY (si ALLOW_LEGACY_SHARED_TELEMETRY_KEY !== 'false').
+ * 3. Token Bearer JWT de Keycloak para pruebas administrativas desde portal web o Swagger.
+ */
+export function createDeviceOrKeycloakAuth(deviceRepo?: ITelemetryDeviceRepository) {
+    let cachedDefaultRepo: ITelemetryDeviceRepository | null = deviceRepo || null;
+
+    return async function deviceOrKeycloakAuthMiddleware(req: Request, res: Response, next: NextFunction) {
+        const deviceKeyHeader = req.headers['x-device-api-key'];
+
+        if (typeof deviceKeyHeader === 'string' && deviceKeyHeader.trim().length > 0) {
+            const parsedToken = parseDeviceToken(deviceKeyHeader);
+
+            if (parsedToken) {
+                try {
+                    if (!cachedDefaultRepo) {
+                        cachedDefaultRepo = await getDefaultTelemetryDeviceRepo();
+                    }
+                    const tokenRecord = await cachedDefaultRepo.findTokenById(parsedToken.tokenId);
+                    if (!tokenRecord || tokenRecord.status !== 'ACTIVE') {
+                        return res.status(401).json({
+                            message: 'Acceso denegado: token de dispositivo revocado o inexistente.'
+                        });
+                    }
+                    if (tokenRecord.expiresAt && new Date(tokenRecord.expiresAt).getTime() <= Date.now()) {
+                        return res.status(401).json({
+                            message: 'Acceso denegado: el token de dispositivo expiró.'
+                        });
+                    }
+                    if (!verifyTelemetryCredentialHash(parsedToken.rawToken, tokenRecord.tokenHash)) {
+                        return res.status(401).json({
+                            message: 'Acceso denegado: firma de token de dispositivo inválida.'
+                        });
+                    }
+
+                    req.authenticatedDevice = {
+                        tokenId: tokenRecord.id,
+                        activoId: tokenRecord.activoId,
+                        placa: tokenRecord.placa,
+                        tokenPrefix: tokenRecord.tokenPrefix
+                    };
+
+                    cachedDefaultRepo.touchTokenLastUsed(tokenRecord.id).catch(() => undefined);
+                    return next();
+                } catch (err) {
+                    console.error('❌ [TelemetryAuth] Error validando token individual dtv1.:', err);
+                    return res.status(500).json({
+                        message: 'Error interno al validar credencial M2M del dispositivo.'
+                    });
+                }
+            }
+
+            if (deviceKeyHeader.trim().startsWith('dtv1.')) {
+                return res.status(401).json({
+                    message: 'Acceso denegado: formato de token dtv1 inválido.'
+                });
+            }
+
+            const allowLegacySharedKey = process.env.ALLOW_LEGACY_SHARED_TELEMETRY_KEY !== 'false';
+            const configuredKey = process.env.DEVICE_TELEMETRY_API_KEY || process.env.TELEMETRY_API_KEY;
+
+            if (allowLegacySharedKey && configuredKey && configuredKey.length > 0) {
+                const incomingBuf = Buffer.from(deviceKeyHeader, 'utf8');
+                const expectedBuf = Buffer.from(configuredKey, 'utf8');
+                if (incomingBuf.length === expectedBuf.length && crypto.timingSafeEqual(incomingBuf, expectedBuf)) {
+                    return next();
+                }
+            }
+
+            return res.status(401).json({
+                message: 'Acceso denegado: X-Device-Api-Key inválida para telemetría M2M.'
+            });
+        }
+
+        if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+            return keycloak.protect()(req, res, next);
+        }
+
+        return res.status(401).json({
+            message: 'No autorizado: se requiere cabecera X-Device-Api-Key válida o token Bearer de Keycloak.'
+        });
+    };
+}
+
+/**
+ * Middleware por defecto que permite autenticación híbrida usando el repositorio TypeORM estándar.
+ */
+export const deviceOrKeycloakAuth = createDeviceOrKeycloakAuth();

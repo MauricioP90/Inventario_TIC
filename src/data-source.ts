@@ -21,6 +21,8 @@ import { SoftwareVersionEntity } from "./infrastructure/persistence/typeorm/enti
 import { ActivoSoftwareHistoryEntity } from "./infrastructure/persistence/typeorm/entities/ActivoSoftwareHistoryEntity";
 import { ActivoTelemetryLogEntity } from "./infrastructure/persistence/typeorm/entities/ActivoTelemetryLogEntity";
 import { RolePermissionEntity } from "./infrastructure/database/entities/RolePermissionEntity";
+import { TelemetryDeviceTokenEntity } from "./infrastructure/persistence/typeorm/entities/TelemetryDeviceTokenEntity";
+import { TelemetryEnrollmentTicketEntity } from "./infrastructure/persistence/typeorm/entities/TelemetryEnrollmentTicketEntity";
 
 if (process.env.NODE_ENV === "production" && (!process.env.DB_PASSWORD || process.env.DB_PASSWORD === "admin123")) {
     console.warn("⚠️ [SECURITY WARNING] La base de datos está configurada con credenciales por defecto o vacías en producción. Configure DB_PASSWORD en el archivo .env.");
@@ -53,7 +55,9 @@ export const AppDataSource = new DataSource({
         SoftwareVersionEntity,
         ActivoSoftwareHistoryEntity,
         ActivoTelemetryLogEntity,
-        RolePermissionEntity
+        RolePermissionEntity,
+        TelemetryDeviceTokenEntity,
+        TelemetryEnrollmentTicketEntity
     ],
     migrations: [
         path.join(

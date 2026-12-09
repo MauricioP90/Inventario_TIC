@@ -28,6 +28,7 @@ export type PermissionKey =
     | 'responsables:manage'
     | 'reports:view'
     | 'catalogs:access'
+    | 'telemetry:enroll'
     | 'swagger:access'
     | 'permissions:manage';
 
@@ -208,6 +209,12 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
         description: 'Permite acceder a /catalogs (Tipos, Modelos, Áreas, Cargos, Catálogo de Apps, Destinatarios de Correo/WhatsApp y Telemetría GPS).'
     },
     {
+        key: 'telemetry:enroll',
+        module: '9. Catálogos, Notificaciones y Gobernanza (/catalogs)',
+        label: 'Enrolar y Revocar Dispositivos de Telemetría (QR / Token M2M)',
+        description: 'Generar tickets QR de enrolamiento de un solo uso y revocar tokens individuales de dispositivos.'
+    },
+    {
         key: 'swagger:access',
         module: '9. Catálogos, Notificaciones y Gobernanza (/catalogs)',
         label: 'Acceso a Documentación OpenAPI (/api-docs)',
@@ -231,7 +238,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRoleName, Record<PermissionKey,
         'maintenance:view': true, 'maintenance:manage': true,
         'locations:view': true, 'locations:manage': true,
         'responsables:view': true, 'responsables:manage': true,
-        'reports:view': true, 'catalogs:access': true, 'swagger:access': true, 'permissions:manage': true
+        'reports:view': true, 'catalogs:access': true, 'telemetry:enroll': true, 'swagger:access': true, 'permissions:manage': true
     },
     admin: {
         'activos:view': true, 'activos:create': true, 'activos:edit': true, 'activos:view_precio_compra': true,
@@ -241,7 +248,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRoleName, Record<PermissionKey,
         'maintenance:view': true, 'maintenance:manage': true,
         'locations:view': true, 'locations:manage': true,
         'responsables:view': true, 'responsables:manage': true,
-        'reports:view': true, 'catalogs:access': false, 'swagger:access': false, 'permissions:manage': false
+        'reports:view': true, 'catalogs:access': false, 'telemetry:enroll': true, 'swagger:access': false, 'permissions:manage': false
     },
     coordinador: {
         'activos:view': true, 'activos:create': false, 'activos:edit': true, 'activos:view_precio_compra': false,
@@ -251,7 +258,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRoleName, Record<PermissionKey,
         'maintenance:view': true, 'maintenance:manage': false,
         'locations:view': true, 'locations:manage': true,
         'responsables:view': true, 'responsables:manage': true,
-        'reports:view': true, 'catalogs:access': false, 'swagger:access': false, 'permissions:manage': false
+        'reports:view': true, 'catalogs:access': false, 'telemetry:enroll': false, 'swagger:access': false, 'permissions:manage': false
     },
     tecnico: {
         'activos:view': true, 'activos:create': false, 'activos:edit': true, 'activos:view_precio_compra': false,
@@ -261,7 +268,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRoleName, Record<PermissionKey,
         'maintenance:view': true, 'maintenance:manage': true,
         'locations:view': true, 'locations:manage': false,
         'responsables:view': true, 'responsables:manage': false,
-        'reports:view': true, 'catalogs:access': false, 'swagger:access': false, 'permissions:manage': false
+        'reports:view': true, 'catalogs:access': false, 'telemetry:enroll': true, 'swagger:access': false, 'permissions:manage': false
     },
     auxiliar_inventario: {
         'activos:view': true, 'activos:create': false, 'activos:edit': false, 'activos:view_precio_compra': false,
@@ -271,7 +278,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRoleName, Record<PermissionKey,
         'maintenance:view': false, 'maintenance:manage': false,
         'locations:view': true, 'locations:manage': false,
         'responsables:view': true, 'responsables:manage': true,
-        'reports:view': true, 'catalogs:access': false, 'swagger:access': false, 'permissions:manage': false
+        'reports:view': true, 'catalogs:access': false, 'telemetry:enroll': false, 'swagger:access': false, 'permissions:manage': false
     },
     consultor: {
         'activos:view': true, 'activos:create': false, 'activos:edit': false, 'activos:view_precio_compra': false,
@@ -281,6 +288,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRoleName, Record<PermissionKey,
         'maintenance:view': false, 'maintenance:manage': false,
         'locations:view': true, 'locations:manage': false,
         'responsables:view': true, 'responsables:manage': false,
-        'reports:view': true, 'catalogs:access': false, 'swagger:access': false, 'permissions:manage': false
+        'reports:view': true, 'catalogs:access': false, 'telemetry:enroll': false, 'swagger:access': false, 'permissions:manage': false
     }
 };

@@ -16,7 +16,13 @@ import { SendMovementDispatchedNotificationHandler } from './application/handler
 import { MovementDispatchedDomainEvent } from './domain/events';
 import { CreateActivo } from './application/use-cases/activo/CreateActivo';
 import { InstallActivoSoftware } from './application/use-cases/software/InstallActivoSoftware';
-import { isAdminRequest, isSuperAdminRequest, hasPermissionRequest, sanitizeActivoForRole, sanitizeMovementForRole } from './infrastructure/http/middleware/RoleMiddleware';
+import { isAdminRequest, isSuperAdminRequest, hasPermissionRequest, sanitizeActivoForRole, sanitizeMovementForRole, createDeviceOrKeycloakAuth } from './infrastructure/http/middleware/RoleMiddleware';
+import { IssueDeviceEnrollmentTicket } from './application/use-cases/telemetry/IssueDeviceEnrollmentTicket';
+import { RedeemDeviceEnrollmentTicket } from './application/use-cases/telemetry/RedeemDeviceEnrollmentTicket';
+import { RevokeDeviceToken } from './application/use-cases/telemetry/ManageDeviceTokens';
+import { GetActivoTelemetry } from './application/use-cases/telemetry/GetActivoTelemetry';
+import { TelemetryController } from './infrastructure/http/controllers/TelemetryController';
+import { ITelemetryDeviceRepository, TelemetryDeviceTokenRecord, TelemetryEnrollmentTicketRecord } from './domain/repositories/ITelemetryDeviceRepository';
 import { RolePermissionService } from './infrastructure/security/RolePermissionService';
 import { issueSwaggerTicket, consumeSwaggerTicket, signSwaggerSessionToken, verifySwaggerSessionToken } from './infrastructure/http/swagger';
 import { maskPhone, maskTokenInUrl } from './infrastructure/logging/LogSanitizer';
@@ -1152,6 +1158,259 @@ async function runSecuritySuite() {
     assert(
         compactStore.length === 4 && beatNewSede.id !== beatRecovered.id && beatNewSede.status === 'CONFORME',
         'Cambio de sede esperada (expectedLocationId) inserta fila nueva aunque ambos latidos sean CONFORME'
+    );
+
+    // ---------------------------------------------------------
+    // 15. Enrolamiento QR, Tokens M2M dtv1. y RBAC telemetry:enroll (ADR-010)
+    // ---------------------------------------------------------
+    console.log('\n--- 15. Enrolamiento QR, Tokens M2M dtv1. y RBAC telemetry:enroll (ADR-010) ---');
+    const mkReqWithRole = (role: string) => ({
+        kauth: { grant: { access_token: { content: { realm_access: { roles: [role] } } } } }
+    } as any);
+
+    assert(hasPermissionRequest(mkReqWithRole('super_admin'), 'telemetry:enroll') === true, 'RBAC Opción B: super_admin tiene permiso telemetry:enroll');
+    assert(hasPermissionRequest(mkReqWithRole('admin'), 'telemetry:enroll') === true, 'RBAC Opción B: admin tiene permiso telemetry:enroll');
+    assert(hasPermissionRequest(mkReqWithRole('tecnico'), 'telemetry:enroll') === true, 'RBAC Opción B: tecnico tiene permiso telemetry:enroll');
+    assert(hasPermissionRequest(mkReqWithRole('coordinador'), 'telemetry:enroll') === false, 'RBAC Opción B: coordinador NO tiene permiso telemetry:enroll por defecto');
+    assert(hasPermissionRequest(mkReqWithRole('consultor'), 'telemetry:enroll') === false, 'RBAC Opción B: consultor NO tiene permiso telemetry:enroll por defecto');
+
+    const memTickets: TelemetryEnrollmentTicketRecord[] = [];
+    const memTokens: TelemetryDeviceTokenRecord[] = [];
+    const mockDeviceRepo: ITelemetryDeviceRepository = {
+        async createEnrollmentTicket(input) {
+            const rec: TelemetryEnrollmentTicketRecord = {
+                id: `tkt-${memTickets.length + 1}`,
+                activoId: input.activoId,
+                placa: input.placa,
+                codeHash: input.codeHash,
+                codePrefix: input.codePrefix,
+                expiresAt: input.expiresAt.toISOString(),
+                usedAt: null,
+                usedByFingerprint: null,
+                createdBy: input.createdBy,
+                createdAt: new Date().toISOString()
+            };
+            memTickets.push(rec);
+            return rec;
+        },
+        async redeemTicketAndIssueToken(input) {
+            const ticket = memTickets.find((t) => t.codeHash === input.codeHash);
+            if (!ticket) return { ok: false, status: 401, message: 'Ticket inválido' };
+            if (ticket.placa.toUpperCase() !== input.placa.toUpperCase()) return { ok: false, status: 401, message: 'Placa incorrecta' };
+            if (ticket.usedAt) return { ok: false, status: 410, message: 'Ticket ya utilizado' };
+            if (new Date(ticket.expiresAt).getTime() <= Date.now()) return { ok: false, status: 410, message: 'Ticket expirado' };
+
+            ticket.usedAt = new Date().toISOString();
+            ticket.usedByFingerprint = input.deviceFingerprint;
+
+            for (const existing of memTokens) {
+                if (existing.activoId === ticket.activoId && existing.status === 'ACTIVE') {
+                    existing.status = 'REVOKED';
+                    existing.revokedAt = new Date().toISOString();
+                    existing.revokeReason = 'ROTATED_ON_REENROLL';
+                }
+            }
+
+            const newTok: TelemetryDeviceTokenRecord = {
+                id: input.newTokenId,
+                activoId: ticket.activoId,
+                placa: ticket.placa,
+                tokenPrefix: input.newTokenPrefix,
+                tokenHash: input.newTokenHash,
+                status: 'ACTIVE',
+                deviceFingerprint: input.deviceFingerprint,
+                issuedBy: ticket.createdBy,
+                issuedAt: new Date().toISOString(),
+                lastUsedAt: null,
+                expiresAt: null,
+                revokedAt: null,
+                revokedBy: null,
+                revokeReason: null
+            };
+            memTokens.push(newTok);
+            const { tokenHash: _omit, ...pub } = newTok;
+            return { ok: true, token: pub };
+        },
+        async findTokenById(tokenId) {
+            return memTokens.find((t) => t.id === tokenId) || null;
+        },
+        async touchTokenLastUsed(tokenId) {
+            const found = memTokens.find((t) => t.id === tokenId);
+            if (found) found.lastUsedAt = new Date().toISOString();
+        },
+        async listTokensByActivo(activoId) {
+            return memTokens.filter((t) => t.activoId === activoId).map(({ tokenHash: _o, ...rest }) => rest);
+        },
+        async listAllTokenSummaries() {
+            return memTokens.map(({ tokenHash: _o, ...rest }) => rest);
+        },
+        async revokeToken(tokenId, revokedBy, reason) {
+            const found = memTokens.find((t) => t.id === tokenId);
+            if (!found) return null;
+            found.status = 'REVOKED';
+            found.revokedAt = new Date().toISOString();
+            found.revokedBy = revokedBy;
+            found.revokeReason = reason;
+            const { tokenHash: _o, ...rest } = found;
+            return rest;
+        }
+    };
+
+    const mockActivoRepoForEnroll = {
+        findById: async (id: string) => {
+            if (id === 'act-tel-1') {
+                return new Activo({
+                    id: 'act-tel-1',
+                    placa: '1528-007885',
+                    tipoActivoId: 't-cel',
+                    tipoActivo: new TipoActivo({ id: 't-cel', nombre: 'Celular', estado: EstadoTipoActivo.ACTIVO, admiteTelemetria: true }),
+                    marca: 'Samsung',
+                    modelo: 'Galaxy A15',
+                    serial: 'SER-7885',
+                    estado: EstadoActivo.OPERACION,
+                    fechaIngreso: new Date('2026-01-01'),
+                    locationId: 'loc-1',
+                    responsibleId: 'resp-1',
+                    areaId: 'area-1'
+                });
+            }
+            if (id === 'act-no-tel') {
+                return new Activo({
+                    id: 'act-no-tel',
+                    placa: '9999-000001',
+                    tipoActivoId: 't-silla',
+                    tipoActivo: new TipoActivo({ id: 't-silla', nombre: 'Silla', estado: EstadoTipoActivo.ACTIVO, admiteTelemetria: false, admiteSoftware: false }),
+                    marca: 'Generica',
+                    modelo: 'Ergonomica',
+                    serial: 'SER-SILLA',
+                    estado: EstadoActivo.DISPONIBLE,
+                    fechaIngreso: new Date('2026-01-01'),
+                    locationId: 'loc-1',
+                    responsibleId: 'resp-1',
+                    areaId: 'area-1'
+                });
+            }
+            return null;
+        }
+    } as any;
+
+    const issueTicketUC = new IssueDeviceEnrollmentTicket(mockActivoRepoForEnroll, mockDeviceRepo);
+    const redeemTicketUC = new RedeemDeviceEnrollmentTicket(mockDeviceRepo);
+    const revokeTokenUC = new RevokeDeviceToken(mockDeviceRepo);
+
+    let rejectedNonTelemetry = false;
+    try {
+        await issueTicketUC.execute({ activoId: 'act-no-tel', serverUrl: 'https://inv.local', createdBy: 'admin.test' });
+    } catch {
+        rejectedNonTelemetry = true;
+    }
+    assert(rejectedNonTelemetry, 'IssueDeviceEnrollmentTicket rechaza activos cuyo tipo tiene admiteTelemetria = false');
+
+    const issuedTicket = await issueTicketUC.execute({
+        activoId: 'act-tel-1',
+        serverUrl: 'https://inv.example.com',
+        createdBy: 'tecnico.qa'
+    });
+    const parsedQr = JSON.parse(issuedTicket.qrPayload);
+    assert(
+        issuedTicket.enrollmentCode.startsWith('ENR-') &&
+        parsedQr.v === 1 &&
+        parsedQr.placa === '1528-007885' &&
+        parsedQr.serverUrl === 'https://inv.example.com' &&
+        parsedQr.enrollmentCode === issuedTicket.enrollmentCode,
+        'IssueDeviceEnrollmentTicket genera código ENR-... y payload QR válido con serverUrl y placa'
+    );
+
+    const wrongPlateRedeem = await redeemTicketUC.execute({
+        placa: 'OTRA-1234',
+        enrollmentCode: issuedTicket.enrollmentCode
+    });
+    assert(wrongPlateRedeem.ok === false && wrongPlateRedeem.status === 401, 'Redeem rechaza con 401 si la placa no coincide con el ticket');
+
+    const redeemOk = await redeemTicketUC.execute({
+        placa: '1528-007885',
+        enrollmentCode: issuedTicket.enrollmentCode,
+        deviceFingerprint: 'samsung-a15-qa'
+    });
+    assert(
+        redeemOk.ok === true &&
+        redeemOk.deviceToken.startsWith('dtv1.') &&
+        memTokens.length === 1 &&
+        memTokens[0].tokenHash !== redeemOk.deviceToken,
+        'Redeem emite token único dtv1.<uuid>.<secret> y almacena solo SHA-256 en repositorio'
+    );
+
+    const replayRedeem = await redeemTicketUC.execute({
+        placa: '1528-007885',
+        enrollmentCode: issuedTicket.enrollmentCode
+    });
+    assert(replayRedeem.ok === false && replayRedeem.status === 410, 'Replay del mismo ticket de un solo uso devuelve HTTP 410 Gone');
+
+    const expiredTicket = await issueTicketUC.execute({
+        activoId: 'act-tel-1',
+        serverUrl: 'https://inv.example.com',
+        createdBy: 'tecnico.qa'
+    });
+    memTickets[memTickets.length - 1].expiresAt = new Date(Date.now() - 60_000).toISOString();
+    const expiredRedeem = await redeemTicketUC.execute({
+        placa: '1528-007885',
+        enrollmentCode: expiredTicket.enrollmentCode
+    });
+    assert(expiredRedeem.ok === false && expiredRedeem.status === 410, 'Ticket expirado devuelve HTTP 410 Gone');
+
+    // Middleware deviceOrKeycloakAuth con token individual + anti-spoofing en TelemetryController
+    const deviceAuthMw = createDeviceOrKeycloakAuth(mockDeviceRepo);
+    const validRawToken = redeemOk.ok ? redeemOk.deviceToken : '';
+
+    let mwPassed = false;
+    let mwStatus = 0;
+    const validReq: any = { headers: { 'x-device-api-key': validRawToken } };
+    const captureRes: any = {
+        status(code: number) { mwStatus = code; return this; },
+        json() { return this; }
+    };
+    await deviceAuthMw(validReq, captureRes, () => { mwPassed = true; });
+    assert(
+        mwPassed && validReq.authenticatedDevice?.placa === '1528-007885',
+        'createDeviceOrKeycloakAuth autentica token dtv1. válido y adjunta authenticatedDevice al request'
+    );
+
+    // Anti-spoofing 403 si el dispositivo autenticado intenta reportar otra placa
+    const dummyTelemetryController = new TelemetryController(compactUC, new GetActivoTelemetry(compactTelemetryRepo));
+    let spoofStatus = 0;
+    let spoofBody: any = null;
+    await dummyTelemetryController.registerHeartbeat(
+        {
+            authenticatedDevice: validReq.authenticatedDevice,
+            headers: {},
+            socket: { remoteAddress: '127.0.0.1' },
+            body: { placa: 'OTRA-999999', latitud: 4.5, longitud: -74.1 }
+        } as any,
+        {
+            status(code: number) { spoofStatus = code; return this; },
+            json(payload: any) { spoofBody = payload; return this; }
+        } as any
+    );
+    assert(
+        spoofStatus === 403 && String(spoofBody?.message || '').includes('no coincide'),
+        'Anti-spoofing: registerHeartbeat responde 403 Forbidden si placa reportada difiere del token dtv1.'
+    );
+
+    // Revocación inmediata bloquea siguientes requests con 401
+    await revokeTokenUC.execute(memTokens[0].id, 'super_admin.qa', 'PRUEBA_ROBO');
+    let revokedNextCalled = false;
+    let revokedStatus = 0;
+    await deviceAuthMw(
+        { headers: { 'x-device-api-key': validRawToken } } as any,
+        {
+            status(code: number) { revokedStatus = code; return this; },
+            json() { return this; }
+        } as any,
+        () => { revokedNextCalled = true; }
+    );
+    assert(
+        revokedStatus === 401 && !revokedNextCalled,
+        'RevokeDeviceToken invalida de inmediato el token dtv1. y el middleware responde 401 Unauthorized'
     );
 
     console.log('\n================================================================');

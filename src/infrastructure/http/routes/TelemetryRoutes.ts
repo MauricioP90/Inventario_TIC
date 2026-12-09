@@ -20,8 +20,17 @@ import { UnauthorizedLocationDetectedDomainEvent } from '../../../domain/events/
 import { EmailServiceFactory } from '../../services/EmailServiceFactory';
 import { WasapiNotificationService } from '../../services/WasapiNotificationService';
 import { TelemetryController } from '../controllers/TelemetryController';
-import { requireRoles, requirePermission, deviceOrKeycloakAuth } from '../middleware/RoleMiddleware';
-import { adminAuthRateLimiter } from '../middleware/RateLimitMiddleware';
+import { TelemetryDeviceController } from '../controllers/TelemetryDeviceController';
+import { TypeORMTelemetryDeviceRepository } from '../../persistence/typeorm/repositories/TypeORMTelemetryDeviceRepository';
+import { IssueDeviceEnrollmentTicket } from '../../../application/use-cases/telemetry/IssueDeviceEnrollmentTicket';
+import { RedeemDeviceEnrollmentTicket } from '../../../application/use-cases/telemetry/RedeemDeviceEnrollmentTicket';
+import {
+    ListActivoDeviceTokens,
+    ListFleetDeviceTokens,
+    RevokeDeviceToken
+} from '../../../application/use-cases/telemetry/ManageDeviceTokens';
+import { requireRoles, requirePermission, createDeviceOrKeycloakAuth } from '../middleware/RoleMiddleware';
+import { adminAuthRateLimiter, deviceEnrollRateLimiter } from '../middleware/RateLimitMiddleware';
 
 const telemetryRouter = Router();
 
@@ -57,6 +66,14 @@ const getActivoTelemetryUC = new GetActivoTelemetry(telemetryRepo);
 const verifyAdminAuthUC = new VerifyTelemetryAdminAuth(telemetryRepo);
 const resolveControversyUC = new ResolveTelemetryControversy(telemetryRepo);
 
+const telemetryDeviceRepo = new TypeORMTelemetryDeviceRepository(AppDataSource);
+const deviceOrKeycloakAuth = createDeviceOrKeycloakAuth(telemetryDeviceRepo);
+const issueTicketUC = new IssueDeviceEnrollmentTicket(activoRepo, telemetryDeviceRepo);
+const redeemTicketUC = new RedeemDeviceEnrollmentTicket(telemetryDeviceRepo);
+const listActivoTokensUC = new ListActivoDeviceTokens(telemetryDeviceRepo);
+const listFleetTokensUC = new ListFleetDeviceTokens(telemetryDeviceRepo);
+const revokeTokenUC = new RevokeDeviceToken(telemetryDeviceRepo);
+
 const controller = new TelemetryController(
     registerHeartbeatUC,
     getActivoTelemetryUC,
@@ -67,6 +84,14 @@ const controller = new TelemetryController(
     resolveControversyUC
 );
 
+const deviceController = new TelemetryDeviceController(
+    issueTicketUC,
+    redeemTicketUC,
+    listActivoTokensUC,
+    listFleetTokensUC,
+    revokeTokenUC
+);
+
 telemetryRouter.post('/heartbeat', deviceOrKeycloakAuth, (req, res) => controller.registerHeartbeat(req, res));
 telemetryRouter.post('/admin-auth', adminAuthRateLimiter, deviceOrKeycloakAuth, (req, res) => controller.verifyAdminAuth(req, res));
 telemetryRouter.post('/test-alert', requirePermission('catalogs:access'), (req, res) => controller.sendTestAlert(req, res));
@@ -75,6 +100,13 @@ telemetryRouter.get('/settings', requireRoles('admin', 'coordinador', 'tecnico',
 telemetryRouter.put('/settings', requirePermission('catalogs:access'), (req, res) => controller.updateSettings(req, res));
 telemetryRouter.patch('/controversies/:id/resolve', requirePermission('catalogs:access'), (req, res) => controller.resolveControversy(req, res));
 telemetryRouter.get('/activos/:activoId', requireRoles('admin', 'coordinador', 'tecnico', 'consultor', 'auxiliar_inventario'), (req, res) => controller.getActivoHistory(req, res));
+
+// ADR-010: Enrolamiento QR y gestión de tokens individuales dtv1. por dispositivo
+telemetryRouter.post('/devices/enroll', deviceEnrollRateLimiter, (req, res) => deviceController.redeemEnrollmentTicket(req, res));
+telemetryRouter.post('/devices/:activoId/enrollment-ticket', requirePermission('telemetry:enroll'), (req, res) => deviceController.issueEnrollmentTicket(req, res));
+telemetryRouter.get('/devices/tokens', requireRoles('admin', 'coordinador', 'tecnico', 'consultor', 'auxiliar_inventario'), (req, res) => deviceController.listFleetTokens(req, res));
+telemetryRouter.get('/devices/:activoId/tokens', requireRoles('admin', 'coordinador', 'tecnico', 'consultor', 'auxiliar_inventario'), (req, res) => deviceController.listActivoTokens(req, res));
+telemetryRouter.post('/devices/tokens/:tokenId/revoke', requirePermission('telemetry:enroll'), (req, res) => deviceController.revokeToken(req, res));
 
 export { telemetryRouter };
 

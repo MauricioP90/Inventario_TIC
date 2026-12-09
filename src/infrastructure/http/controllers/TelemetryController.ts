@@ -107,6 +107,17 @@ export class TelemetryController {
                 bateriaCargando,
                 redTipo
             } = req.body;
+
+            const normalizedIncomingPlaca = typeof placa === 'string' ? placa.trim().toUpperCase() : '';
+            if (
+                req.authenticatedDevice &&
+                normalizedIncomingPlaca !== req.authenticatedDevice.placa.trim().toUpperCase()
+            ) {
+                return res.status(403).json({
+                    message: 'Acceso denegado: la placa reportada no coincide con el token M2M del dispositivo autenticado.'
+                });
+            }
+
             const clientIp =
                 ipAddress ||
                 (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
@@ -166,6 +177,13 @@ export class TelemetryController {
      *         schema:
      *           type: string
      *           format: uuid
+     *       - in: query
+     *         name: limit
+     *         required: false
+     *         schema:
+     *           type: integer
+     *           default: 50
+     *           maximum: 200
      *     responses:
      *       200:
      *         description: Historial de telemetría del activo
@@ -179,7 +197,9 @@ export class TelemetryController {
     async getActivoHistory(req: Request, res: Response) {
         try {
             const activoId = req.params.activoId as string;
-            const history = await this.getActivoTelemetryUC.getHistoryByActivo(activoId);
+            const rawLimit = Number(req.query.limit);
+            const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 200) : 50;
+            const history = await this.getActivoTelemetryUC.getHistoryByActivo(activoId, limit);
             res.json(history.map(h => h.toJSON()));
         } catch (error: any) {
             res.status(500).json({ message: error.message });

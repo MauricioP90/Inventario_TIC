@@ -97,3 +97,18 @@ export const apiGeneralRateLimiter = createRateLimiter({
     message: 'Límite global de peticiones a la API excedido. Por favor intente más tarde.'
 });
 
+/**
+ * 4. Rate limiter dedicado para el enrolamiento de dispositivos móviles (ADR-010)
+ * Permite 20 req / 15 min en producción (configurable vía DEVICE_ENROLL_RATE_LIMIT_MAX)
+ * para soportar despliegues masivos tras una misma IP/NAT sin bloquear técnicos.
+ */
+const deviceEnrollMax = Number(
+    process.env.DEVICE_ENROLL_RATE_LIMIT_MAX || (process.env.NODE_ENV === 'production' ? 20 : 100)
+);
+
+export const deviceEnrollRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: deviceEnrollMax,
+    message: 'Límite de solicitudes de enrolamiento de dispositivos excedido. Intente nuevamente en unos minutos.'
+});
+

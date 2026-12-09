@@ -19,6 +19,20 @@ export class ActivoTelemetryLogMapper {
             detectedLocationId: entity.detectedLocationId,
             detectedLocationName: entity.detectedLocationName,
             distanceKm: entity.distanceKm !== null && entity.distanceKm !== undefined ? Number(entity.distanceKm) : null,
+            precisionMetros:
+                entity.precisionMetros !== null && entity.precisionMetros !== undefined
+                    ? Number(entity.precisionMetros)
+                    : null,
+            gpsProveedor: entity.gpsProveedor ?? null,
+            bateriaNivel:
+                entity.bateriaNivel !== null && entity.bateriaNivel !== undefined
+                    ? Number(entity.bateriaNivel)
+                    : null,
+            bateriaCargando:
+                entity.bateriaCargando !== null && entity.bateriaCargando !== undefined
+                    ? Boolean(entity.bateriaCargando)
+                    : null,
+            redTipo: entity.redTipo ?? null,
             status: entity.status as TelemetryStatus,
             alertSent: entity.alertSent,
             notificationUuid: entity.notificationUuid,
@@ -44,6 +58,11 @@ export class ActivoTelemetryLogMapper {
         entity.detectedLocationId = domain.detectedLocationId;
         entity.detectedLocationName = domain.detectedLocationName;
         entity.distanceKm = domain.distanceKm;
+        entity.precisionMetros = domain.precisionMetros;
+        entity.gpsProveedor = domain.gpsProveedor;
+        entity.bateriaNivel = domain.bateriaNivel;
+        entity.bateriaCargando = domain.bateriaCargando;
+        entity.redTipo = domain.redTipo;
         entity.status = domain.status;
         entity.alertSent = domain.alertSent;
         entity.notificationUuid = domain.notificationUuid;

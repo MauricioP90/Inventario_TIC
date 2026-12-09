@@ -28,6 +28,11 @@ export interface ActivoTelemetryLogProps {
     detectedLocationId?: string | null;
     detectedLocationName?: string | null;
     distanceKm?: number | null;
+    precisionMetros?: number | null;
+    gpsProveedor?: string | null;
+    bateriaNivel?: number | null;
+    bateriaCargando?: boolean | null;
+    redTipo?: string | null;
     status: TelemetryStatus;
     alertSent?: boolean;
     notificationUuid?: string | null;
@@ -72,6 +77,11 @@ export class ActivoTelemetryLog {
             detectedLocationId: props.detectedLocationId ?? null,
             detectedLocationName: props.detectedLocationName ?? null,
             distanceKm: props.distanceKm !== undefined ? props.distanceKm : null,
+            precisionMetros: props.precisionMetros !== undefined ? props.precisionMetros : null,
+            gpsProveedor: props.gpsProveedor ?? null,
+            bateriaNivel: props.bateriaNivel !== undefined ? props.bateriaNivel : null,
+            bateriaCargando: props.bateriaCargando !== undefined ? props.bateriaCargando : null,
+            redTipo: props.redTipo ?? null,
             alertSent: props.alertSent ?? false,
             notificationUuid: props.notificationUuid ?? null,
             observaciones: props.observaciones ?? null,
@@ -94,6 +104,11 @@ export class ActivoTelemetryLog {
     get detectedLocationId(): string | null { return this.props.detectedLocationId ?? null; }
     get detectedLocationName(): string | null { return this.props.detectedLocationName ?? null; }
     get distanceKm(): number | null { return this.props.distanceKm ?? null; }
+    get precisionMetros(): number | null { return this.props.precisionMetros ?? null; }
+    get gpsProveedor(): string | null { return this.props.gpsProveedor ?? null; }
+    get bateriaNivel(): number | null { return this.props.bateriaNivel ?? null; }
+    get bateriaCargando(): boolean | null { return this.props.bateriaCargando ?? null; }
+    get redTipo(): string | null { return this.props.redTipo ?? null; }
     get status(): TelemetryStatus { return this.props.status; }
     get alertSent(): boolean { return this.props.alertSent ?? false; }
     get notificationUuid(): string | null { return this.props.notificationUuid ?? null; }
@@ -144,6 +159,11 @@ export class ActivoTelemetryLog {
             detectedLocationId: this.detectedLocationId,
             detectedLocationName: this.detectedLocationName,
             distanceKm: this.distanceKm,
+            precisionMetros: this.precisionMetros,
+            gpsProveedor: this.gpsProveedor,
+            bateriaNivel: this.bateriaNivel,
+            bateriaCargando: this.bateriaCargando,
+            redTipo: this.redTipo,
             status: this.status,
             alertSent: this.alertSent,
             notificationUuid: this.notificationUuid,

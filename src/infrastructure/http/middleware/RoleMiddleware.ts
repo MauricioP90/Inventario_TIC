@@ -195,7 +195,7 @@ export function requireAuthenticated() {
  */
 export function deviceOrKeycloakAuth(req: Request, res: Response, next: NextFunction) {
     const deviceKeyHeader = req.headers['x-device-api-key'];
-    const configuredKey = process.env.TELEMETRY_API_KEY;
+    const configuredKey = process.env.DEVICE_TELEMETRY_API_KEY || process.env.TELEMETRY_API_KEY;
 
     if (typeof deviceKeyHeader === 'string' && deviceKeyHeader.length > 0 && configuredKey && configuredKey.length > 0) {
         const incomingBuf = Buffer.from(deviceKeyHeader, 'utf8');

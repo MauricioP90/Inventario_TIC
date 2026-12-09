@@ -65,6 +65,21 @@ export class TelemetryController {
      *               tamperingAlert:
      *                 type: string
      *                 example: 'PERMISOS_UBICACION_REVOCADOS'
+     *               precisionMetros:
+     *                 type: number
+     *                 example: 14.5
+     *               gpsProveedor:
+     *                 type: string
+     *                 example: 'fused'
+     *               bateriaNivel:
+     *                 type: integer
+     *                 example: 84
+     *               bateriaCargando:
+     *                 type: boolean
+     *                 example: true
+     *               redTipo:
+     *                 type: string
+     *                 example: 'CELULAR'
      *     responses:
      *       201:
      *         description: Reporte de telemetría procesado y evaluado
@@ -77,7 +92,21 @@ export class TelemetryController {
      */
     async registerHeartbeat(req: Request, res: Response) {
         try {
-            const { placa, latitud, longitud, ipAddress, toleranceKm, forceAlert, isMock, tamperingAlert } = req.body;
+            const {
+                placa,
+                latitud,
+                longitud,
+                ipAddress,
+                toleranceKm,
+                forceAlert,
+                isMock,
+                tamperingAlert,
+                precisionMetros,
+                gpsProveedor,
+                bateriaNivel,
+                bateriaCargando,
+                redTipo
+            } = req.body;
             const clientIp =
                 ipAddress ||
                 (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
@@ -92,7 +121,12 @@ export class TelemetryController {
                 toleranceKm: toleranceKm !== undefined ? Number(toleranceKm) : undefined,
                 forceAlert: Boolean(forceAlert),
                 isMock: Boolean(isMock),
-                tamperingAlert: typeof tamperingAlert === 'string' ? tamperingAlert : null
+                tamperingAlert: typeof tamperingAlert === 'string' ? tamperingAlert : null,
+                precisionMetros: precisionMetros !== undefined && precisionMetros !== null ? Number(precisionMetros) : null,
+                gpsProveedor: typeof gpsProveedor === 'string' ? gpsProveedor : null,
+                bateriaNivel: bateriaNivel !== undefined && bateriaNivel !== null ? Number(bateriaNivel) : null,
+                bateriaCargando: typeof bateriaCargando === 'boolean' ? bateriaCargando : null,
+                redTipo: typeof redTipo === 'string' ? redTipo : null
             });
             res.status(201).json(log.toJSON());
         } catch (error: any) {

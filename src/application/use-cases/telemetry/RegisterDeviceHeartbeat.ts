@@ -18,6 +18,11 @@ export interface RegisterDeviceHeartbeatInput {
     forceAlert?: boolean;
     isMock?: boolean;
     tamperingAlert?: string | null;
+    precisionMetros?: number | null;
+    gpsProveedor?: string | null;
+    bateriaNivel?: number | null;
+    bateriaCargando?: boolean | null;
+    redTipo?: string | null;
 }
 
 export class RegisterDeviceHeartbeat {
@@ -181,6 +186,30 @@ export class RegisterDeviceHeartbeat {
             }
         }
 
+        const precisionMetros =
+            typeof input.precisionMetros === 'number' &&
+            Number.isFinite(input.precisionMetros) &&
+            input.precisionMetros >= 0
+                ? Math.round(input.precisionMetros * 100) / 100
+                : null;
+        const gpsProveedor =
+            typeof input.gpsProveedor === 'string' && input.gpsProveedor.trim()
+                ? input.gpsProveedor.trim().slice(0, 30)
+                : null;
+        const bateriaNivel =
+            typeof input.bateriaNivel === 'number' &&
+            Number.isFinite(input.bateriaNivel) &&
+            input.bateriaNivel >= 0 &&
+            input.bateriaNivel <= 100
+                ? Math.round(input.bateriaNivel)
+                : null;
+        const bateriaCargando =
+            typeof input.bateriaCargando === 'boolean' ? input.bateriaCargando : null;
+        const redTipo =
+            typeof input.redTipo === 'string' && input.redTipo.trim()
+                ? input.redTipo.trim().toUpperCase().slice(0, 30)
+                : null;
+
         const log = new ActivoTelemetryLog({
             activoId: activo.id!,
             placa: activo.placa,
@@ -191,6 +220,11 @@ export class RegisterDeviceHeartbeat {
             detectedLocationId: closestLocationId,
             detectedLocationName: closestLocationName,
             distanceKm,
+            precisionMetros,
+            gpsProveedor,
+            bateriaNivel,
+            bateriaCargando,
+            redTipo,
             status,
             alertSent: shouldSendAlert,
             observaciones

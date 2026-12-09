@@ -34,6 +34,21 @@ export class ActivoTelemetryLogEntity {
     @Column({ name: 'distance_km', type: 'numeric', precision: 10, scale: 2, nullable: true })
     distanceKm!: number | null;
 
+    @Column({ name: 'precision_metros', type: 'numeric', precision: 10, scale: 2, nullable: true })
+    precisionMetros!: number | null;
+
+    @Column({ name: 'gps_proveedor', type: 'varchar', length: 30, nullable: true })
+    gpsProveedor!: string | null;
+
+    @Column({ name: 'bateria_nivel', type: 'integer', nullable: true })
+    bateriaNivel!: number | null;
+
+    @Column({ name: 'bateria_cargando', type: 'boolean', nullable: true })
+    bateriaCargando!: boolean | null;
+
+    @Column({ name: 'red_tipo', type: 'varchar', length: 30, nullable: true })
+    redTipo!: string | null;
+
     @Index()
     @Column({ type: 'varchar', length: 40, default: 'CONFORME' })
     status!: string;

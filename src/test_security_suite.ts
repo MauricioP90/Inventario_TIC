@@ -222,9 +222,35 @@ async function runSecuritySuite() {
     const normalLog = await heartbeatUC.execute({
         placa: '1528-003000',
         latitud: 4.5964,
-        longitud: -74.1628
+        longitud: -74.1628,
+        precisionMetros: 12.345,
+        gpsProveedor: 'fused',
+        bateriaNivel: 86,
+        bateriaCargando: true,
+        redTipo: 'celular'
     });
     assert(normalLog.status === 'CONFORME' && normalLog.alertSent === false, 'Latido legítimo en sede retorna CONFORME sin emitir alerta');
+    assert(
+        normalLog.precisionMetros === 12.35 &&
+        normalLog.gpsProveedor === 'fused' &&
+        normalLog.bateriaNivel === 86 &&
+        normalLog.bateriaCargando === true &&
+        normalLog.redTipo === 'CELULAR',
+        'RegisterDeviceHeartbeat persiste y normaliza diagnóstico de hardware (precisión, proveedor, batería, red)'
+    );
+
+    // 4.4 Sanitización de métricas fuera de rango
+    const outOfRangeLog = await heartbeatUC.execute({
+        placa: '1528-003000',
+        latitud: 4.5964,
+        longitud: -74.1628,
+        precisionMetros: -5,
+        bateriaNivel: 150
+    });
+    assert(
+        outOfRangeLog.precisionMetros === null && outOfRangeLog.bateriaNivel === null,
+        'RegisterDeviceHeartbeat descarta métricas inválidas fuera de rango (batería > 100 o precisión < 0)'
+    );
 
     // 6. PRUEBAS DE INTEGRIDAD DE CATÁLOGO (TipoActivo Opción A + admiteSoftware)
     console.log('\n--- 6. Reglas de Negocio TipoActivo (Descontinuación y Software) ---');

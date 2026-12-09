@@ -16,7 +16,8 @@ import { SendMovementDispatchedNotificationHandler } from './application/handler
 import { MovementDispatchedDomainEvent } from './domain/events';
 import { CreateActivo } from './application/use-cases/activo/CreateActivo';
 import { InstallActivoSoftware } from './application/use-cases/software/InstallActivoSoftware';
-import { isAdminRequest, isSuperAdminRequest, hasPermissionRequest, sanitizeActivoForRole, sanitizeMovementForRole, createDeviceOrKeycloakAuth } from './infrastructure/http/middleware/RoleMiddleware';
+import { createDeviceOrKeycloakAuth, isAdminRequest, isSuperAdminRequest, hasPermissionRequest, sanitizeActivoForRole, sanitizeMovementForRole } from './infrastructure/http/middleware/RoleMiddleware';
+import { createRateLimiter } from './infrastructure/http/middleware/RateLimitMiddleware';
 import { IssueDeviceEnrollmentTicket } from './application/use-cases/telemetry/IssueDeviceEnrollmentTicket';
 import { RedeemDeviceEnrollmentTicket } from './application/use-cases/telemetry/RedeemDeviceEnrollmentTicket';
 import { RevokeDeviceToken } from './application/use-cases/telemetry/ManageDeviceTokens';
@@ -1411,6 +1412,55 @@ async function runSecuritySuite() {
     assert(
         revokedStatus === 401 && !revokedNextCalled,
         'RevokeDeviceToken invalida de inmediato el token dtv1. y el middleware responde 401 Unauthorized'
+    );
+
+    // ---------------------------------------------------------
+    // 16. Rate Limiter adminAuth (solo fallos acumulados en ventana)
+    // ---------------------------------------------------------
+    console.log('\n--- 16. Rate Limiter adminAuth (solo fallos acumulados en ventana) ---');
+    const { EventEmitter } = await import('events');
+    const rlMw = createRateLimiter({
+        windowMs: 60_000,
+        max: 5,
+        skipSuccessfulRequests: true,
+        message: 'Bloqueado por 5 fallos'
+    });
+
+    const invokeRl = (statusCode: number): { allowed: boolean; status: number } => {
+        const resMock: any = new EventEmitter();
+        resMock.statusCode = statusCode;
+        resMock.setHeader = () => {};
+        let outStatus = statusCode;
+        resMock.status = (code: number) => { outStatus = code; resMock.statusCode = code; return resMock; };
+        resMock.json = () => resMock;
+
+        let allowed = false;
+        rlMw(
+            { headers: {}, socket: { remoteAddress: '10.99.99.10' } } as any,
+            resMock,
+            () => {
+                allowed = true;
+                resMock.emit('finish');
+            }
+        );
+        return { allowed, status: outStatus };
+    };
+
+    // 8 aciertos 200 OK seguidos tras NAT NO deben consumir el cupo
+    let successPassedAll = true;
+    for (let i = 0; i < 8; i++) {
+        if (!invokeRl(200).allowed) successPassedAll = false;
+    }
+    assert(successPassedAll, 'adminAuthRateLimiter permite desbloqueos exitosos (200 OK) tras NAT sin bloquear la operación');
+
+    // 3 fallos 401 -> 2 aciertos 200 (NO resetean los 3 fallos) -> 2 fallos 401 -> intento 6 bloqueado con 429
+    for (let i = 0; i < 3; i++) invokeRl(401);
+    const interleaveOk = invokeRl(200);
+    for (let i = 0; i < 2; i++) invokeRl(401);
+    const sixthFail = invokeRl(401);
+    assert(
+        interleaveOk.allowed && !sixthFail.allowed && sixthFail.status === 429,
+        'adminAuthRateLimiter acumula 5 fallos en la ventana aunque haya 200 OK intercalados y bloquea el 6o con 429'
     );
 
     console.log('\n================================================================');

@@ -4,10 +4,11 @@ interface RateLimitOptions {
     windowMs: number;
     max: number;
     message: string;
+    skipSuccessfulRequests?: boolean;
 }
 
 export function createRateLimiter(options: RateLimitOptions): RequestHandler {
-    const { windowMs, max, message } = options;
+    const { windowMs, max, message, skipSuccessfulRequests = false } = options;
     const hits = new Map<string, { count: number; resetTime: number }>();
 
     // Limpieza periódica para evitar fugas de memoria
@@ -28,14 +29,11 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
             'unknown-client';
 
         const now = Date.now();
-        const record = hits.get(clientIp);
+        let record = hits.get(clientIp);
 
         if (!record || now > record.resetTime) {
-            hits.set(clientIp, { count: 1, resetTime: now + windowMs });
-            res.setHeader('RateLimit-Limit', max);
-            res.setHeader('RateLimit-Remaining', max - 1);
-            res.setHeader('RateLimit-Reset', Math.ceil((now + windowMs) / 1000));
-            return next();
+            record = { count: 0, resetTime: now + windowMs };
+            hits.set(clientIp, record);
         }
 
         if (record.count >= max) {
@@ -54,8 +52,18 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
 
         record.count += 1;
         res.setHeader('RateLimit-Limit', max);
-        res.setHeader('RateLimit-Remaining', max - record.count);
+        res.setHeader('RateLimit-Remaining', Math.max(0, max - record.count));
         res.setHeader('RateLimit-Reset', Math.ceil(record.resetTime / 1000));
+
+        if (skipSuccessfulRequests && typeof res.once === 'function') {
+            const boundRecord = record;
+            res.once('finish', () => {
+                if (res.statusCode < 400 && hits.get(clientIp) === boundRecord) {
+                    boundRecord.count = Math.max(0, boundRecord.count - 1);
+                }
+            });
+        }
+
         return next();
     };
 }
@@ -66,7 +74,8 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
 export const adminAuthRateLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
     max: 5,
-    message: 'Demasiados intentos de autenticación técnica administrativa. Por favor espere 15 minutos.'
+    skipSuccessfulRequests: true,
+    message: 'Demasiados intentos fallidos de autenticación técnica administrativa. Por favor espere 15 minutos.'
 });
 
 /**

@@ -1,4 +1,5 @@
 import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
+import { IPasswordHasher } from '../../domain/services/IPasswordHasher';
 
 export class PasswordHasher {
     private static readonly KEY_LENGTH = 64;
@@ -48,4 +49,10 @@ export class PasswordHasher {
         return typeof value === 'string' && value.startsWith('scrypt$');
     }
 }
+
+export const passwordHasherAdapter: IPasswordHasher = {
+    hash: (password: string) => PasswordHasher.hash(password),
+    verify: (plainText: string, storedValue: string) => PasswordHasher.verify(plainText, storedValue),
+    isHashed: (value: string) => PasswordHasher.isHashed(value)
+};
 

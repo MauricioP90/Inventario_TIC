@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { RegisterDeviceHeartbeat } from '../../../application/use-cases/telemetry/RegisterDeviceHeartbeat';
 import { GetActivoTelemetry } from '../../../application/use-cases/telemetry/GetActivoTelemetry';
 import { VerifyTelemetryAdminAuth } from '../../../application/use-cases/telemetry/VerifyTelemetryAdminAuth';
+import { passwordHasherAdapter } from '../../security/PasswordHasher';
 import { ResolveTelemetryControversy } from '../../../application/use-cases/telemetry/ResolveTelemetryControversy';
 import { IEmailService } from '../../../domain/services/IEmailService';
 import { IWhatsAppNotificationService } from '../../../domain/services/IWhatsAppNotificationService';
@@ -15,7 +16,7 @@ export class TelemetryController {
         private readonly emailService?: IEmailService,
         private readonly whatsAppService?: IWhatsAppNotificationService,
         private readonly responsibleRepository?: IResponsibleRepository,
-        private readonly verifyAdminAuthUC: VerifyTelemetryAdminAuth = new VerifyTelemetryAdminAuth(),
+        private readonly verifyAdminAuthUC: VerifyTelemetryAdminAuth = new VerifyTelemetryAdminAuth(undefined, passwordHasherAdapter),
         private readonly resolveControversyUC?: ResolveTelemetryControversy
     ) {}
 

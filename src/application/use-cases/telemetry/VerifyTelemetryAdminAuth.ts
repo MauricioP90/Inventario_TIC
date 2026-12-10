@@ -1,5 +1,5 @@
 import { IActivoTelemetryRepository } from '../../../domain/repositories/IActivoTelemetryRepository';
-import { PasswordHasher } from '../../../infrastructure/security/PasswordHasher';
+import { IPasswordHasher } from '../../../domain/services/IPasswordHasher';
 
 export interface VerifyTelemetryAdminAuthInput {
     password?: string;
@@ -12,7 +12,10 @@ export interface VerifyTelemetryAdminAuthResult {
 }
 
 export class VerifyTelemetryAdminAuth {
-    constructor(private readonly telemetryRepo?: IActivoTelemetryRepository) {}
+    constructor(
+        private readonly telemetryRepo: IActivoTelemetryRepository | undefined,
+        private readonly passwordHasher: IPasswordHasher
+    ) {}
 
     async execute(input: VerifyTelemetryAdminAuthInput): Promise<VerifyTelemetryAdminAuthResult> {
         const { password } = input;
@@ -33,7 +36,7 @@ export class VerifyTelemetryAdminAuth {
             }
         }
 
-        const isAuthorized = PasswordHasher.verify(password.trim(), expectedPasswordHash);
+        const isAuthorized = this.passwordHasher.verify(password.trim(), expectedPasswordHash);
 
         if (isAuthorized) {
             return {

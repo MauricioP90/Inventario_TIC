@@ -13,6 +13,7 @@ import { TypeORMResponsibleRepository } from '../../persistence/typeorm/reposito
 import { RegisterDeviceHeartbeat } from '../../../application/use-cases/telemetry/RegisterDeviceHeartbeat';
 import { GetActivoTelemetry } from '../../../application/use-cases/telemetry/GetActivoTelemetry';
 import { VerifyTelemetryAdminAuth } from '../../../application/use-cases/telemetry/VerifyTelemetryAdminAuth';
+import { passwordHasherAdapter } from '../../security/PasswordHasher';
 import { ResolveTelemetryControversy } from '../../../application/use-cases/telemetry/ResolveTelemetryControversy';
 import { SendUnauthorizedLocationAlertHandler } from '../../../application/handlers/SendUnauthorizedLocationAlertHandler';
 import { InMemoryEventBus } from '../../events/InMemoryEventBus';
@@ -63,7 +64,7 @@ const registerHeartbeatUC = new RegisterDeviceHeartbeat(
     eventBus
 );
 const getActivoTelemetryUC = new GetActivoTelemetry(telemetryRepo);
-const verifyAdminAuthUC = new VerifyTelemetryAdminAuth(telemetryRepo);
+const verifyAdminAuthUC = new VerifyTelemetryAdminAuth(telemetryRepo, passwordHasherAdapter);
 const resolveControversyUC = new ResolveTelemetryControversy(telemetryRepo);
 
 const telemetryDeviceRepo = new TypeORMTelemetryDeviceRepository(AppDataSource);

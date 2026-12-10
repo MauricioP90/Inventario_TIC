@@ -6,8 +6,38 @@ export class FileController {
     constructor(private readonly fileStorage: IFileStorageService) {}
 
     /**
-     * Recibe un archivo en Base64, valida seguridad (10MB, extensiones, Magic Bytes y carpetas) y lo persiste.
-     * Body esperado: { base64: string, fileName: string, folder?: string }
+     * @swagger
+     * /api/files/upload:
+     *   post:
+     *     summary: Subir archivo soporte en Base64 con validación de tamaño y firma binaria (Magic Bytes)
+     *     tags: [Archivos y Documentos]
+     *     requestBody:
+     *       required: true
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             required: [base64, fileName]
+     *             properties:
+     *               base64:
+     *                 type: string
+     *                 description: Contenido en Base64 (máximo 10 MB binarios)
+     *               fileName:
+     *                 type: string
+     *                 example: 'acta_comodato.pdf'
+     *               folder:
+     *                 type: string
+     *                 enum: [facturas, actas, soportes, evidencias, mantenimientos]
+     *                 default: facturas
+     *     responses:
+     *       201:
+     *         description: Archivo validado y almacenado exitosamente
+     *       400:
+     *         description: Tamaño superior a 10 MB, carpeta no permitida o Magic Bytes inválidos
+     *       401:
+     *         description: No autorizado
+     *       403:
+     *         description: Rol sin permisos de carga
      */
     async upload(req: Request, res: Response) {
         try {

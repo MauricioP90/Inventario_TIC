@@ -1556,6 +1556,27 @@ async function runSecuritySuite() {
         'POST /devices/unenroll revoca el token dtv1. propio (status=REVOKED) y bloquea futuros latidos con 401'
     );
 
+    // 17c. Fail-Closed: clave compartida legada rechazada por defecto sin ALLOW_LEGACY_SHARED_TELEMETRY_KEY=true
+    const prevLegacyFlag = process.env.ALLOW_LEGACY_SHARED_TELEMETRY_KEY;
+    const prevSharedKey = process.env.DEVICE_TELEMETRY_API_KEY;
+    delete process.env.ALLOW_LEGACY_SHARED_TELEMETRY_KEY;
+    process.env.DEVICE_TELEMETRY_API_KEY = 'flm-legacy-shared-test-key';
+    let legacyBlockedStatus = 0;
+    let legacyAllowedNext = false;
+    await deviceAuthMw(
+        { headers: { 'x-device-api-key': 'flm-legacy-shared-test-key' } } as any,
+        { status(c: number) { legacyBlockedStatus = c; return this; }, json() { return this; } } as any,
+        () => { legacyAllowedNext = true; }
+    );
+    if (prevLegacyFlag === undefined) delete process.env.ALLOW_LEGACY_SHARED_TELEMETRY_KEY;
+    else process.env.ALLOW_LEGACY_SHARED_TELEMETRY_KEY = prevLegacyFlag;
+    if (prevSharedKey === undefined) delete process.env.DEVICE_TELEMETRY_API_KEY;
+    else process.env.DEVICE_TELEMETRY_API_KEY = prevSharedKey;
+    assert(
+        legacyBlockedStatus === 401 && !legacyAllowedNext,
+        'Fail-Closed: deviceOrKeycloakAuth rechaza por defecto la clave compartida legada cuando ALLOW_LEGACY_SHARED_TELEMETRY_KEY no es true'
+    );
+
     console.log('\n================================================================');
     console.log(`RESUMEN DE PRUEBAS: ${passed} Exitosas | ${failed} Fallidas`);
     console.log('================================================================\n');

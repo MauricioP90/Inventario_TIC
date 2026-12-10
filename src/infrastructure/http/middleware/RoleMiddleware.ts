@@ -221,7 +221,7 @@ async function getDefaultTelemetryDeviceRepo(): Promise<ITelemetryDeviceReposito
 /**
  * Crea middleware de autenticación híbrida para endpoints M2M de telemetría (ADR-010):
  * 1. Tokens individuales dtv1.<uuid>.<secret> almacenados con SHA-256 en BD y verificación timing-safe.
- * 2. Fallback transitorio con clave compartida DEVICE_TELEMETRY_API_KEY (si ALLOW_LEGACY_SHARED_TELEMETRY_KEY !== 'false').
+ * 2. Respaldo legado deshabilitado por defecto (solo activo si ALLOW_LEGACY_SHARED_TELEMETRY_KEY === 'true').
  * 3. Token Bearer JWT de Keycloak para pruebas administrativas desde portal web o Swagger.
  */
 export function createDeviceOrKeycloakAuth(deviceRepo?: ITelemetryDeviceRepository) {
@@ -278,7 +278,7 @@ export function createDeviceOrKeycloakAuth(deviceRepo?: ITelemetryDeviceReposito
                 });
             }
 
-            const allowLegacySharedKey = process.env.ALLOW_LEGACY_SHARED_TELEMETRY_KEY !== 'false';
+            const allowLegacySharedKey = process.env.ALLOW_LEGACY_SHARED_TELEMETRY_KEY === 'true';
             const configuredKey = process.env.DEVICE_TELEMETRY_API_KEY || process.env.TELEMETRY_API_KEY;
 
             if (allowLegacySharedKey && configuredKey && configuredKey.length > 0) {

@@ -139,17 +139,16 @@ export class RegisterDeviceHeartbeat {
             }
         }
 
-        // 3.1 Evaluación prioritaria de Detección Activa de Sabotaje (Anti-Tampering / Mock GPS)
+        // 3.1 Evaluación prioritaria de Detección Activa de Sabotaje / Eventos Críticos (Anti-Tampering / Mock GPS / Unenroll)
         if (isTampered && tamperingType) {
             status = 'CONTROVERSIA_UBICACION';
-            const motivoLabel =
-                tamperingType === 'PERMISOS_UBICACION_REVOCADOS'
-                    ? 'PERMISOS DE UBICACIÓN REVOCADOS'
-                    : tamperingType === 'GPS_DESACTIVADO'
-                    ? 'SENSOR GPS DESACTIVADO'
-                    : tamperingType === 'MOCK_LOCATION_DETECTED'
-                    ? 'UBICACIÓN SIMULADA (MOCK GPS)'
-                    : tamperingType;
+            const tamperingLabels: Record<string, string> = {
+                PERMISOS_UBICACION_REVOCADOS: 'PERMISOS DE UBICACIÓN REVOCADOS',
+                GPS_DESACTIVADO: 'SENSOR GPS DESACTIVADO',
+                MOCK_LOCATION_DETECTED: 'UBICACIÓN SIMULADA (MOCK GPS)',
+                DISPOSITIVO_DESVINCULADO: 'DISPOSITIVO DESVINCULADO MANUALMENTE'
+            };
+            const motivoLabel = tamperingLabels[tamperingType] ?? tamperingType;
 
             observaciones = `🚨 ALERTA DE SEGURIDAD (ANTI-SABOTAJE): ${motivoLabel} [${tamperingType}] reportado por el dispositivo. IP: ${input.ipAddress || 'Desconocida'}.`;
         }

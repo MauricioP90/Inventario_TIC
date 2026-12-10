@@ -101,8 +101,9 @@ telemetryRouter.put('/settings', requirePermission('catalogs:access'), (req, res
 telemetryRouter.patch('/controversies/:id/resolve', requirePermission('catalogs:access'), (req, res) => controller.resolveControversy(req, res));
 telemetryRouter.get('/activos/:activoId', requireRoles('admin', 'coordinador', 'tecnico', 'consultor', 'auxiliar_inventario'), (req, res) => controller.getActivoHistory(req, res));
 
-// ADR-010: Enrolamiento QR y gestión de tokens individuales dtv1. por dispositivo
+// ADR-010 & ADR-011: Enrolamiento QR, desvinculación sincronizada y gestión de tokens individuales dtv1.
 telemetryRouter.post('/devices/enroll', deviceEnrollRateLimiter, (req, res) => deviceController.redeemEnrollmentTicket(req, res));
+telemetryRouter.post('/devices/unenroll', deviceOrKeycloakAuth, (req, res) => deviceController.unenrollDevice(req, res));
 telemetryRouter.post('/devices/:activoId/enrollment-ticket', requirePermission('telemetry:enroll'), (req, res) => deviceController.issueEnrollmentTicket(req, res));
 telemetryRouter.get('/devices/tokens', requireRoles('admin', 'coordinador', 'tecnico', 'consultor', 'auxiliar_inventario'), (req, res) => deviceController.listFleetTokens(req, res));
 telemetryRouter.get('/devices/:activoId/tokens', requireRoles('admin', 'coordinador', 'tecnico', 'consultor', 'auxiliar_inventario'), (req, res) => deviceController.listActivoTokens(req, res));

@@ -237,4 +237,63 @@ export class TelemetryDeviceController {
             return res.status(status).json({ message: msg });
         }
     }
+
+    /**
+     * @swagger
+     * /api/telemetry/devices/unenroll:
+     *   post:
+     *     summary: Desvincular y revocar el token dtv1. propio desde el dispositivo móvil (ADR-011)
+     *     tags: [Telemetría y Geocercas]
+     *     parameters:
+     *       - in: header
+     *         name: X-Device-Api-Key
+     *         required: true
+     *         schema:
+     *           type: string
+     *         description: Token individual dtv1.<uuid>.<secret> del dispositivo a desvincular
+     *     requestBody:
+     *       required: false
+     *       content:
+     *         application/json:
+     *           schema:
+     *             type: object
+     *             properties:
+     *               reason:
+     *                 type: string
+     *                 example: 'DESVINCULADO_DESDE_MOVIL'
+     *     responses:
+     *       200:
+     *         description: Dispositivo desvinculado y token revocado exitosamente
+     *       400:
+     *         description: Petición sin credencial individual dtv1. asociada
+     *       401:
+     *         description: Token inválido o ya revocado
+     */
+    async unenrollDevice(req: Request, res: Response) {
+        try {
+            if (!req.authenticatedDevice?.tokenId) {
+                return res.status(400).json({
+                    message: 'La desvinculación sincronizada requiere autenticarse con un token individual dtv1. vigente.'
+                });
+            }
+
+            const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+            const reason = rawReason.length > 0 ? rawReason : 'DESVINCULADO_DESDE_MOVIL';
+            const revoked = await this.revokeTokenUC.execute(
+                req.authenticatedDevice.tokenId,
+                `device:${req.authenticatedDevice.placa}`,
+                reason
+            );
+
+            return res.status(200).json({
+                message: 'Dispositivo desvinculado y token revocado.',
+                placa: revoked.placa,
+                tokenPrefix: revoked.tokenPrefix
+            });
+        } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : 'Error desvinculando dispositivo.';
+            const status = msg.includes('no encontrado') ? 404 : 400;
+            return res.status(status).json({ message: msg });
+        }
+    }
 }

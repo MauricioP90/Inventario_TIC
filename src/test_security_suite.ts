@@ -20,9 +20,10 @@ import { createDeviceOrKeycloakAuth, isAdminRequest, isSuperAdminRequest, hasPer
 import { createRateLimiter } from './infrastructure/http/middleware/RateLimitMiddleware';
 import { IssueDeviceEnrollmentTicket } from './application/use-cases/telemetry/IssueDeviceEnrollmentTicket';
 import { RedeemDeviceEnrollmentTicket } from './application/use-cases/telemetry/RedeemDeviceEnrollmentTicket';
-import { RevokeDeviceToken } from './application/use-cases/telemetry/ManageDeviceTokens';
+import { ListActivoDeviceTokens, ListFleetDeviceTokens, RevokeDeviceToken } from './application/use-cases/telemetry/ManageDeviceTokens';
 import { GetActivoTelemetry } from './application/use-cases/telemetry/GetActivoTelemetry';
 import { TelemetryController } from './infrastructure/http/controllers/TelemetryController';
+import { TelemetryDeviceController } from './infrastructure/http/controllers/TelemetryDeviceController';
 import { ITelemetryDeviceRepository, TelemetryDeviceTokenRecord, TelemetryEnrollmentTicketRecord } from './domain/repositories/ITelemetryDeviceRepository';
 import { RolePermissionService } from './infrastructure/security/RolePermissionService';
 import { issueSwaggerTicket, consumeSwaggerTicket, signSwaggerSessionToken, verifySwaggerSessionToken } from './infrastructure/http/swagger';
@@ -1461,6 +1462,98 @@ async function runSecuritySuite() {
     assert(
         interleaveOk.allowed && !sixthFail.allowed && sixthFail.status === 429,
         'adminAuthRateLimiter acumula 5 fallos en la ventana aunque haya 200 OK intercalados y bloquea el 6o con 429'
+    );
+
+    // ---------------------------------------------------------
+    // 17. Desvinculación Sincronizada desde Móvil (ADR-011)
+    // ---------------------------------------------------------
+    console.log('\n--- 17. Desvinculación Sincronizada desde Móvil (ADR-011) ---');
+    const unenrollTicket = await issueTicketUC.execute({
+        activoId: 'act-tel-1',
+        serverUrl: 'https://inv.example.com',
+        createdBy: 'tecnico.qa'
+    });
+    const unenrollRedeem = await redeemTicketUC.execute({
+        placa: '1528-007885',
+        enrollmentCode: unenrollTicket.enrollmentCode,
+        deviceFingerprint: 'xiaomi-m2006-qa'
+    });
+    const activeTokenForUnenroll = unenrollRedeem.ok ? unenrollRedeem.deviceToken : '';
+
+    // 17a. Latido previo con DISPOSITIVO_DESVINCULADO genera etiqueta amigable y evento de alerta
+    const capturedUnenrollEvents: any[] = [];
+    const unenrollHeartbeatUC = new RegisterDeviceHeartbeat(
+        { findByPlaca: async () => await mockActivoRepoForEnroll.findById('act-tel-1') } as any,
+        { findAll: async () => [currentExpectedLoc] } as any,
+        { findAll: async () => [] } as any,
+        {
+            getSettings: async () => ({ toleranceKm: 1.5, cooldownHours: 4, alertsEnabled: true }),
+            findLatestByActivoId: async () => null,
+            save: async (log: any) => log
+        } as any,
+        { publish: async (ev: any) => { capturedUnenrollEvents.push(ev); } } as any
+    );
+    const unenrollLog = await unenrollHeartbeatUC.execute({
+        placa: '1528-007885',
+        latitud: 4.5964,
+        longitud: -74.1628,
+        ipAddress: '10.10.50.1',
+        tamperingAlert: 'DISPOSITIVO_DESVINCULADO'
+    });
+    assert(
+        unenrollLog.status === 'CONTROVERSIA_UBICACION' &&
+        (unenrollLog.observaciones || '').includes('DISPOSITIVO DESVINCULADO MANUALMENTE') &&
+        capturedUnenrollEvents.length === 1 &&
+        capturedUnenrollEvents[0].activoDetails?.tamperingType === 'DISPOSITIVO_DESVINCULADO',
+        'Heartbeat DISPOSITIVO_DESVINCULADO genera etiqueta amigable y dispara evento de notificación inmediata'
+    );
+
+    // 17b. POST /devices/unenroll sin token dtv1. responde 400; con token dtv1. revoca y posteriores latidos dan 401
+    const deviceCtrl = new TelemetryDeviceController(
+        issueTicketUC,
+        redeemTicketUC,
+        new ListActivoDeviceTokens(mockDeviceRepo),
+        new ListFleetDeviceTokens(mockDeviceRepo),
+        revokeTokenUC
+    );
+    let noCtxStatus = 0;
+    await deviceCtrl.unenrollDevice(
+        { body: {} } as any,
+        { status(c: number) { noCtxStatus = c; return this; }, json() { return this; } } as any
+    );
+    assert(noCtxStatus === 400, 'POST /devices/unenroll rechaza con 400 si no existe credencial dtv1. asociada');
+
+    const unenrollReq: any = { headers: { 'x-device-api-key': activeTokenForUnenroll }, body: { reason: 'DESVINCULADO_DESDE_MOVIL' } };
+    let authCheckPassed = false;
+    await deviceAuthMw(
+        unenrollReq,
+        { status() { return this; }, json() { return this; } } as any,
+        () => { authCheckPassed = true; }
+    );
+    let unenrollResStatus = 0;
+    let unenrollResBody: any = null;
+    await deviceCtrl.unenrollDevice(
+        unenrollReq,
+        { status(c: number) { unenrollResStatus = c; return this; }, json(b: any) { unenrollResBody = b; return this; } } as any
+    );
+    let afterUnenrollNext = false;
+    let afterUnenrollStatus = 0;
+    await deviceAuthMw(
+        { headers: { 'x-device-api-key': activeTokenForUnenroll } } as any,
+        { status(c: number) { afterUnenrollStatus = c; return this; }, json() { return this; } } as any,
+        () => { afterUnenrollNext = true; }
+    );
+    const activeTokenAfterUnenroll = memTokens.find((t) => t.id === unenrollReq.authenticatedDevice?.tokenId);
+    assert(
+        authCheckPassed &&
+        unenrollResStatus === 200 &&
+        unenrollResBody?.placa === '1528-007885' &&
+        activeTokenAfterUnenroll?.status === 'REVOKED' &&
+        activeTokenAfterUnenroll?.revokedBy === 'device:1528-007885' &&
+        activeTokenAfterUnenroll?.revokeReason === 'DESVINCULADO_DESDE_MOVIL' &&
+        afterUnenrollStatus === 401 &&
+        !afterUnenrollNext,
+        'POST /devices/unenroll revoca el token dtv1. propio (status=REVOKED) y bloquea futuros latidos con 401'
     );
 
     console.log('\n================================================================');

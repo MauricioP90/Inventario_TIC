@@ -1,7 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'node:crypto';
-import { IFileStorageService } from '../../domain/services/IFileStorageService';
+import { IFileStorageService, StoredFileContent } from '../../domain/services/IFileStorageService';
+import { StorageKeyHelper } from './StorageKeyHelper';
 
 export class LocalDiskStorageAdapter implements IFileStorageService {
     private readonly uploadsDir: string;
@@ -16,42 +17,64 @@ export class LocalDiskStorageAdapter implements IFileStorageService {
         const cleanFolder = path.basename(folder.trim().toLowerCase());
         const folderPath = path.resolve(this.uploadsDir, cleanFolder);
 
-        // Prevenir Path Traversal garantizando que la ruta esté estrictamente contenida en uploads
-        if (!folderPath.startsWith(this.uploadsDir)) {
+        if (!folderPath.startsWith(this.uploadsDir + path.sep)) {
             throw new Error('Intento de Path Traversal bloqueado.');
         }
 
         this.ensureDirectoryExists(folderPath);
 
-        // Extraer la extensión del nombre original
         const ext = path.extname(originalName) || '.bin';
-        // Generar un nombre único para evitar colisiones
         const uniqueName = `${randomUUID()}${ext}`;
         const filePath = path.join(folderPath, uniqueName);
 
-        // Decodificar Base64 y guardar en disco
-        const buffer = Buffer.from(base64Data, 'base64');
+        const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+        const buffer = Buffer.from(cleanBase64, 'base64');
         fs.writeFileSync(filePath, buffer);
 
-        // Retornar la URL relativa accesible desde el servidor HTTP
-        return `/uploads/${cleanFolder}/${uniqueName}`;
+        return `${cleanFolder}/${uniqueName}`;
     }
 
-    async delete(fileUrl: string): Promise<void> {
-        const cleanRelative = path.normalize(fileUrl.replace('/uploads/', '')).replace(/^(\.\.[\/\\])+/, '');
-        const filePath = path.resolve(this.uploadsDir, cleanRelative);
+    async getFile(fileRef: string): Promise<StoredFileContent> {
+        const key = StorageKeyHelper.extractStorageKey(fileRef);
+        const filePath = this.resolveContainedPath(key);
 
-        if (!filePath.startsWith(this.uploadsDir)) {
-            throw new Error('Intento de Path Traversal bloqueado al eliminar archivo.');
+        if (!fs.existsSync(filePath)) {
+            const err: any = new Error(`Archivo no encontrado en almacenamiento local: ${key}`);
+            err.code = 'ENOENT';
+            throw err;
         }
 
+        const buffer = fs.readFileSync(filePath);
+        const fileName = path.basename(key);
+
+        return {
+            buffer,
+            contentType: StorageKeyHelper.getContentType(fileName),
+            fileName
+        };
+    }
+
+    async delete(fileRef: string): Promise<void> {
+        const key = StorageKeyHelper.tryExtractStorageKey(fileRef);
+        if (!key) return;
+
+        const filePath = this.resolveContainedPath(key);
         if (fs.existsSync(filePath)) {
             fs.unlinkSync(filePath);
         }
     }
 
-    async getSignedUrl(fileUrl: string): Promise<string> {
-        return fileUrl;
+    async getSignedUrl(fileRef: string): Promise<string> {
+        const key = StorageKeyHelper.extractStorageKey(fileRef);
+        return `/api/files/view?ref=${encodeURIComponent(key)}`;
+    }
+
+    private resolveContainedPath(key: string): string {
+        const filePath = path.resolve(this.uploadsDir, key);
+        if (!filePath.startsWith(this.uploadsDir + path.sep)) {
+            throw new Error('Intento de Path Traversal bloqueado.');
+        }
+        return filePath;
     }
 
     private ensureDirectoryExists(dirPath: string): void {

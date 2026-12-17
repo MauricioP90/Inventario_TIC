@@ -28,6 +28,9 @@ import { ITelemetryDeviceRepository, TelemetryDeviceTokenRecord, TelemetryEnroll
 import { RolePermissionService } from './infrastructure/security/RolePermissionService';
 import { issueSwaggerTicket, consumeSwaggerTicket, signSwaggerSessionToken, verifySwaggerSessionToken } from './infrastructure/http/swagger';
 import { maskPhone, maskTokenInUrl } from './infrastructure/logging/LogSanitizer';
+import { StorageKeyHelper } from './infrastructure/storage/StorageKeyHelper';
+import { LocalDiskStorageAdapter } from './infrastructure/storage/LocalDiskStorageAdapter';
+import { FileController } from './infrastructure/http/controllers/FileController';
 
 let passed = 0;
 let failed = 0;
@@ -1575,6 +1578,97 @@ async function runSecuritySuite() {
     assert(
         legacyBlockedStatus === 401 && !legacyAllowedNext,
         'Fail-Closed: deviceOrKeycloakAuth rechaza por defecto la clave compartida legada cuando ALLOW_LEGACY_SHARED_TELEMETRY_KEY no es true'
+    );
+
+    // ------------------------------------------------------------------
+    // 18. ALMACENAMIENTO DESACOPLADO, CLAVES CANÓNICAS Y FILECONTROLLER.VIEW
+    // ------------------------------------------------------------------
+    console.log('\n--- 18. Almacenamiento Desacoplado y Acceso Autenticado (/api/files/view) ---');
+
+    assert(
+        StorageKeyHelper.extractStorageKey('facturas/test-123.pdf') === 'facturas/test-123.pdf' &&
+        StorageKeyHelper.extractStorageKey('/uploads/actas/acta-1.pdf') === 'actas/acta-1.pdf' &&
+        StorageKeyHelper.extractStorageKey('http://localhost:9000/inventario-docs/facturas/f1.pdf', 'inventario-docs') === 'facturas/f1.pdf' &&
+        StorageKeyHelper.extractStorageKey('https://archivos.flotalamacarena.com/custom-prefix/evidencias/e1.png?v=1', 'inventario-docs', 'https://archivos.flotalamacarena.com/custom-prefix') === 'evidencias/e1.png',
+        'StorageKeyHelper normaliza claves canónicas, /uploads/ legados y URLs S3/MinIO/Garage históricas'
+    );
+
+    let storageTraversalBlocked = false;
+    try {
+        StorageKeyHelper.extractStorageKey('../../etc/passwd');
+    } catch {
+        storageTraversalBlocked = true;
+    }
+    let badFolderBlocked = false;
+    try {
+        StorageKeyHelper.extractStorageKey('secrets/private.key');
+    } catch {
+        badFolderBlocked = true;
+    }
+    assert(
+        storageTraversalBlocked && badFolderBlocked,
+        'StorageKeyHelper bloquea Path Traversal y carpetas fuera de lista blanca'
+    );
+
+    const localAdapter = new LocalDiskStorageAdapter();
+    const tinyPngBase64 = Buffer.from(
+        '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+        'hex'
+    ).toString('base64');
+    const canonicalKey = await localAdapter.uploadBase64(tinyPngBase64, 'soporte_test.png', 'soportes');
+    const readBack = await localAdapter.getFile(`/uploads/${canonicalKey}`);
+    assert(
+        canonicalKey.startsWith('soportes/') &&
+        readBack.contentType === 'image/png' &&
+        readBack.buffer.length > 0,
+        'LocalDiskStorageAdapter guarda devolviendo clave canónica y lee tanto clave como ruta /uploads/ legada'
+    );
+
+    const fileCtrl = new FileController(localAdapter);
+    let viewStatus = 0;
+    let viewBody: any = null;
+    const viewHeaders: Record<string, string> = {};
+    await fileCtrl.view(
+        { query: { ref: canonicalKey } } as any,
+        {
+            setHeader(k: string, v: string) { viewHeaders[k] = v; },
+            status(c: number) { viewStatus = c; return this; },
+            send(b: any) { viewBody = b; return this; },
+            json(b: any) { viewBody = b; return this; }
+        } as any
+    );
+    assert(
+        viewStatus === 200 &&
+        Buffer.isBuffer(viewBody) &&
+        viewHeaders['X-Content-Type-Options'] === 'nosniff' &&
+        viewHeaders['Content-Security-Policy'] === "default-src 'none'",
+        'FileController.view responde 200 con cabeceras nosniff y CSP restrictiva'
+    );
+
+    let invalidRefStatus = 0;
+    await fileCtrl.view(
+        { query: { ref: '../../etc/passwd' } } as any,
+        {
+            setHeader() {},
+            status(c: number) { invalidRefStatus = c; return this; },
+            send() { return this; },
+            json() { return this; }
+        } as any
+    );
+    await localAdapter.delete(canonicalKey);
+    let missingFileStatus = 0;
+    await fileCtrl.view(
+        { query: { ref: canonicalKey } } as any,
+        {
+            setHeader() {},
+            status(c: number) { missingFileStatus = c; return this; },
+            send() { return this; },
+            json() { return this; }
+        } as any
+    );
+    assert(
+        invalidRefStatus === 400 && missingFileStatus === 404,
+        'FileController.view devuelve 400 ante Path Traversal y 404 tras eliminar el archivo'
     );
 
     console.log('\n================================================================');

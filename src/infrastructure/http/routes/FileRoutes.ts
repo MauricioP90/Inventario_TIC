@@ -33,8 +33,26 @@ const fileController = new FileController(storageAdapter);
  *                 description: Carpeta destino (opcional, por defecto facturas)
  *     responses:
  *       201:
- *         description: Archivo guardado, devuelve la URL
+ *         description: Archivo guardado, devuelve su referencia canónica
  */
 fileRouter.post('/upload', requireRoles('admin', 'coordinador', 'tecnico', 'auxiliar_inventario'), (req, res) => fileController.upload(req, res));
+
+/**
+ * @swagger
+ * /api/files/view:
+ *   get:
+ *     summary: Descargar o visualizar de forma autenticada un soporte o factura
+ *     tags: [Archivos]
+ *     parameters:
+ *       - in: query
+ *         name: ref
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Contenido binario del archivo
+ */
+fileRouter.get('/view', requireRoles('admin', 'coordinador', 'tecnico', 'auxiliar_inventario', 'consultor'), (req, res) => fileController.view(req, res));
 
 export { fileRouter };

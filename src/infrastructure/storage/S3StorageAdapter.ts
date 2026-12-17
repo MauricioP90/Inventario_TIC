@@ -1,13 +1,14 @@
-import { 
-    S3Client, 
-    PutObjectCommand, 
-    DeleteObjectCommand, 
-    GetObjectCommand 
+import {
+    S3Client,
+    PutObjectCommand,
+    DeleteObjectCommand,
+    GetObjectCommand
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'node:crypto';
 import * as path from 'path';
-import { IFileStorageService } from '../../domain/services/IFileStorageService';
+import { IFileStorageService, StoredFileContent } from '../../domain/services/IFileStorageService';
+import { StorageKeyHelper } from './StorageKeyHelper';
 
 export class S3StorageAdapter implements IFileStorageService {
     private client: S3Client;
@@ -15,14 +16,14 @@ export class S3StorageAdapter implements IFileStorageService {
     private publicUrl: string;
 
     constructor() {
-        const endpoint = process.env.FILE_STORAGE_ENDPOINT || 'http://localhost:9000';
+        const endpoint = (process.env.FILE_STORAGE_ENDPOINT || 'http://localhost:9000').replace(/\/+$/, '');
         const accessKeyId = process.env.FILE_STORAGE_ACCESS_KEY || 'minioadmin';
         const secretAccessKey = process.env.FILE_STORAGE_SECRET_KEY || 'minioadmin';
         const region = process.env.FILE_STORAGE_REGION || 'us-east-1';
-        const forcePathStyle = process.env.FILE_STORAGE_FORCE_PATH_STYLE !== 'false'; // Requerido para MinIO / SeaweedFS
+        const forcePathStyle = process.env.FILE_STORAGE_FORCE_PATH_STYLE !== 'false'; // Requerido para MinIO / SeaweedFS / Garage
 
         this.bucket = process.env.FILE_STORAGE_BUCKET || 'inventario-docs';
-        this.publicUrl = process.env.FILE_STORAGE_PUBLIC_URL || `${endpoint}/${this.bucket}`;
+        this.publicUrl = (process.env.FILE_STORAGE_PUBLIC_URL || `${endpoint}/${this.bucket}`).replace(/\/+$/, '');
 
         this.client = new S3Client({
             endpoint,
@@ -31,20 +32,21 @@ export class S3StorageAdapter implements IFileStorageService {
                 accessKeyId,
                 secretAccessKey
             },
-            forcePathStyle
+            forcePathStyle,
+            requestChecksumCalculation: 'WHEN_REQUIRED',
+            responseChecksumValidation: 'WHEN_REQUIRED'
         });
     }
 
     async uploadBase64(base64Data: string, originalName: string, folder: string): Promise<string> {
-        // Limpiar prefijo data:image/...;base64, si estuviese presente
         const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
         const buffer = Buffer.from(cleanBase64, 'base64');
 
+        const cleanFolder = path.basename(folder.trim().toLowerCase());
         const ext = path.extname(originalName) || '.bin';
         const uniqueName = `${randomUUID()}${ext}`;
-        const key = `${folder}/${uniqueName}`;
-
-        const contentType = this.getContentType(ext);
+        const key = `${cleanFolder}/${uniqueName}`;
+        const contentType = StorageKeyHelper.getContentType(ext);
 
         const command = new PutObjectCommand({
             Bucket: this.bucket,
@@ -54,26 +56,48 @@ export class S3StorageAdapter implements IFileStorageService {
         });
 
         await this.client.send(command);
-
-        // Devolver la URL pública del objeto en S3 / MinIO
-        return `${this.publicUrl}/${key}`;
+        return key;
     }
 
-    async delete(fileUrl: string): Promise<void> {
-        // Extraer la Key de la URL completa (ej: http://localhost:9000/inventario-docs/facturas/xxx.pdf -> facturas/xxx.pdf)
-        const key = this.extractKeyFromUrl(fileUrl);
+    async getFile(fileRef: string): Promise<StoredFileContent> {
+        const key = StorageKeyHelper.extractStorageKey(fileRef, this.bucket, this.publicUrl);
+
+        const response = await this.client.send(
+            new GetObjectCommand({
+                Bucket: this.bucket,
+                Key: key
+            })
+        );
+
+        if (!response.Body) {
+            throw new Error(`El objeto ${key} no contiene cuerpo descargable en S3.`);
+        }
+
+        const bytes = await response.Body.transformToByteArray();
+        const fileName = path.basename(key);
+        const contentType = response.ContentType || StorageKeyHelper.getContentType(fileName);
+
+        return {
+            buffer: Buffer.from(bytes),
+            contentType,
+            fileName
+        };
+    }
+
+    async delete(fileRef: string): Promise<void> {
+        const key = StorageKeyHelper.tryExtractStorageKey(fileRef, this.bucket, this.publicUrl);
         if (!key) return;
 
-        const command = new DeleteObjectCommand({
-            Bucket: this.bucket,
-            Key: key
-        });
-
-        await this.client.send(command);
+        await this.client.send(
+            new DeleteObjectCommand({
+                Bucket: this.bucket,
+                Key: key
+            })
+        );
     }
 
-    async getSignedUrl(fileUrlOrKey: string, expiresInSeconds: number = 3600): Promise<string> {
-        const key = this.extractKeyFromUrl(fileUrlOrKey) || fileUrlOrKey;
+    async getSignedUrl(fileRef: string, expiresInSeconds: number = 3600): Promise<string> {
+        const key = StorageKeyHelper.extractStorageKey(fileRef, this.bucket, this.publicUrl);
 
         const command = new GetObjectCommand({
             Bucket: this.bucket,
@@ -81,39 +105,5 @@ export class S3StorageAdapter implements IFileStorageService {
         });
 
         return getSignedUrl(this.client, command, { expiresIn: expiresInSeconds });
-    }
-
-    private extractKeyFromUrl(url: string): string | null {
-        try {
-            if (!url.startsWith('http://') && !url.startsWith('https://')) {
-                return url.startsWith('/') ? url.substring(1) : url;
-            }
-            const parsedUrl = new URL(url);
-            // pathname es ej: /inventario-docs/facturas/abc.pdf
-            const segments = parsedUrl.pathname.split('/').filter(Boolean);
-            if (segments.length > 1 && segments[0] === this.bucket) {
-                return segments.slice(1).join('/');
-            }
-            return segments.join('/');
-        } catch {
-            return null;
-        }
-    }
-
-    private getContentType(extension: string): string {
-        const mimeTypes: Record<string, string> = {
-            '.pdf': 'application/pdf',
-            '.jpg': 'image/jpeg',
-            '.jpeg': 'image/jpeg',
-            '.png': 'image/png',
-            '.webp': 'image/webp',
-            '.gif': 'image/gif',
-            '.doc': 'application/msword',
-            '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            '.xls': 'application/vnd.ms-excel',
-            '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            '.txt': 'text/plain'
-        };
-        return mimeTypes[extension.toLowerCase()] || 'application/octet-stream';
     }
 }

@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Movement } from '../../domain/entities/Movement';
 import { IEmailService } from '../../domain/services/IEmailService';
+import { IFileStorageService } from '../../domain/services/IFileStorageService';
 import * as path from 'path';
 import * as fs from 'fs';
 import { saveEmailPreviewInDev } from '../logging/LogSanitizer';
+import { StorageAdapterFactory } from '../storage/StorageAdapterFactory';
+import { StorageKeyHelper } from '../storage/StorageKeyHelper';
 import {
     buildMovementNotificationHtml,
     buildMovementReceiptHtml,
@@ -22,10 +25,12 @@ interface AttachmentItem {
 export class HttpApiEmailService implements IEmailService {
     private apiUrl: string;
     private concepto: string;
+    private fileStorage: IFileStorageService;
 
-    constructor() {
+    constructor(fileStorage: IFileStorageService = StorageAdapterFactory.getAdapter()) {
         this.apiUrl = process.env.MAIL_API_URL || 'http://10.10.20.123:8016/send-mail';
         this.concepto = process.env.MAIL_CONCEPTO || 'Inventario - Traslado de Activos';
+        this.fileStorage = fileStorage;
     }
 
     async sendMovementNotification(
@@ -220,31 +225,56 @@ export class HttpApiEmailService implements IEmailService {
             : [{ filename: '', mimetype: '', content: '' }];
     }
 
-    private async fetchAttachmentAsBase64(url: string, defaultName: string): Promise<AttachmentItem | null> {
-        if (url.startsWith('http://') || url.startsWith('https://')) {
+    private async fetchAttachmentAsBase64(urlOrKey: string, defaultName: string): Promise<AttachmentItem | null> {
+        const storageKey = StorageKeyHelper.tryExtractStorageKey(
+            urlOrKey,
+            process.env.FILE_STORAGE_BUCKET,
+            process.env.FILE_STORAGE_PUBLIC_URL
+        );
+
+        // 1. Lectura directa desacoplada vía IFileStorageService (funciona con buckets privados Garage/S3/MinIO/Local)
+        if (storageKey) {
+            try {
+                const file = await this.fileStorage.getFile(storageKey);
+                const ext = path.extname(file.fileName) || this.getExtension(file.fileName, file.contentType);
+                return {
+                    filename: `${defaultName}${ext}`,
+                    mimetype: file.contentType,
+                    content: file.buffer.toString('base64')
+                };
+            } catch (err) {
+                if (!urlOrKey.startsWith('http://') && !urlOrKey.startsWith('https://')) {
+                    console.warn(`⚠️ [HttpApiEmailService] No se pudo leer archivo desde almacenamiento (${storageKey}):`, err);
+                    return null;
+                }
+            }
+        }
+
+        // 2. Respaldo HTTP controlado para URLs remotas legadas dentro de lista blanca anti-SSRF
+        if (urlOrKey.startsWith('http://') || urlOrKey.startsWith('https://')) {
             const allowedEndpoint = (process.env.FILE_STORAGE_ENDPOINT || '').toLowerCase();
             const allowedPublicUrl = (process.env.FILE_STORAGE_PUBLIC_URL || '').toLowerCase();
             const isAllowedRemote =
-                (allowedEndpoint && url.toLowerCase().startsWith(allowedEndpoint)) ||
-                (allowedPublicUrl && url.toLowerCase().startsWith(allowedPublicUrl)) ||
-                url.includes('flotalamacarena.com');
+                (allowedEndpoint && urlOrKey.toLowerCase().startsWith(allowedEndpoint)) ||
+                (allowedPublicUrl && urlOrKey.toLowerCase().startsWith(allowedPublicUrl)) ||
+                urlOrKey.includes('flotalamacarena.com');
 
             if (!isAllowedRemote) {
-                console.warn(`⚠️ [HttpApiEmailService] Intento de SSRF bloqueado: ${url}`);
+                console.warn(`⚠️ [HttpApiEmailService] Intento de SSRF bloqueado: ${urlOrKey}`);
                 return null;
             }
 
-            const res = await fetch(url);
+            const res = await fetch(urlOrKey);
             if (!res.ok) return null;
             const buffer = Buffer.from(await res.arrayBuffer());
-            const contentType = res.headers.get('content-type') || this.guessMimeType(url);
-            const ext = this.getExtension(url, contentType);
+            const contentType = res.headers.get('content-type') || this.guessMimeType(urlOrKey);
+            const ext = this.getExtension(urlOrKey, contentType);
             return { filename: `${defaultName}${ext}`, mimetype: contentType, content: buffer.toString('base64') };
         }
 
         const uploadsRoot = path.resolve(process.cwd(), 'uploads');
-        const resolvedLocalPath = path.resolve(url);
-        if (resolvedLocalPath.startsWith(uploadsRoot) && fs.existsSync(resolvedLocalPath)) {
+        const resolvedLocalPath = path.resolve(urlOrKey);
+        if (resolvedLocalPath.startsWith(uploadsRoot + path.sep) && fs.existsSync(resolvedLocalPath)) {
             const buffer = fs.readFileSync(resolvedLocalPath);
             const filename = path.basename(resolvedLocalPath) || `${defaultName}.pdf`;
             return { filename, mimetype: this.guessMimeType(filename), content: buffer.toString('base64') };
